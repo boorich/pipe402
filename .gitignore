@@ -1,0 +1,34 @@
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Solidity
+/contracts/out/
+/contracts/cache/
+/contracts/broadcast/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Config
+.env
+.env.local
+*.key
+*.pem
+
+# Build artifacts
+/dist/
+/build/
+
+# Dependencies
+node_modules/
+
