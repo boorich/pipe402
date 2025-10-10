@@ -2,7 +2,7 @@
 name = "pipe402"
 version = "0.1.0"
 edition = "2021"
-authors = ["Martin Maurer <your@email.com>"]
+authors = ["Martin Maurer empeamtk(at)googlemail.com"]
 description = "Unix pipes meet web3 payments - stream data, pay per unit"
 license = "MIT"
 repository = "https://github.com/yourusername/pipe402"
@@ -23,7 +23,7 @@ reqwest = { version = "0.12", features = ["stream", "json"] }
 futures = "0.3"
 
 # Blockchain
-ethers = { version = "2.0", features = ["abigen", "ws"] }
+ethers = { version = "2.0", features = ["abigen", "ws"], optional = true }
 alloy = { version = "0.1", optional = true }
 
 # Serialization

@@ -124,9 +124,65 @@ impl PipeRegistry {
     }
 
     async fn deploy_new_pipe(provider: &str) -> Result<String> {
-        // TODO: Actually deploy contract via ethers-rs
-        // For now, return mock address
-        Ok(format!("0x{:040x}", rand::random::<u128>()))
+        use ethers::prelude::*;
+        use std::sync::Arc;
+        
+        // Load config to get RPC URL and private key
+        let config = crate::config::Config::load().await?;
+        let factory_address = config.factory_address
+            .ok_or_else(|| anyhow::anyhow!("Factory address not configured"))?;
+        let private_key = config.private_key
+            .ok_or_else(|| anyhow::anyhow!("Private key not configured"))?;
+        
+        // Connect to RPC provider
+        let rpc_provider = Provider::<Http>::try_from(&config.rpc_url)?;
+        let wallet: LocalWallet = private_key.parse()?;
+        let client = SignerMiddleware::new(rpc_provider, wallet.with_chain_id(84532u64)); // Base Sepolia chain ID
+        let client = Arc::new(client);
+        
+        // Parse provider string to get actual provider address
+        // For now, use a real provider address for testing
+        let provider_addr = if provider.len() == 42 && provider.starts_with("0x") {
+            provider.parse::<Address>()?
+        } else {
+            // For non-address providers like "https", use the real provider address
+            "0x0eb5b7b158f5AbCD943A17250cC36375c5Df4fc4".parse::<Address>()?
+        };
+        
+        // Create factory contract instance
+        abigen!(
+            PipeFactory,
+            r#"[
+                function createPipe(address provider) external returns (address pipe)
+                function getExistingPipe(address consumer, address provider) external view returns (address)
+            ]"#
+        );
+        
+        let factory = PipeFactory::new(factory_address.parse::<Address>()?, client.clone());
+        
+        // Check if pipe already exists
+        let consumer_addr = client.address();
+        if let Ok(existing) = factory.get_existing_pipe(consumer_addr, provider_addr).call().await {
+            if existing != Address::zero() {
+                return Ok(format!("0x{:040x}", existing));
+            }
+        }
+        
+        // Create new pipe
+        let tx = factory.create_pipe(provider_addr);
+        let pending = tx.send().await?;
+        let receipt = pending.await?.ok_or_else(|| anyhow::anyhow!("Transaction failed"))?;
+        
+        // Extract pipe address from PipeCreated event
+        if let Some(log) = receipt.logs.first() {
+            // The first topic after the event signature should be the pipe address
+            if log.topics.len() >= 2 {
+                let pipe_address = Address::from(log.topics[1]);
+                return Ok(format!("0x{:040x}", pipe_address));
+            }
+        }
+        
+        anyhow::bail!("Failed to extract pipe address from transaction receipt")
     }
 
     async fn get_default_consumer() -> Result<String> {

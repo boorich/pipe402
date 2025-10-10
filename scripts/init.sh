@@ -43,7 +43,7 @@ cargo build --release
 
 # Build Solidity
 cd contracts
-forge build
+forge build PipeEscrow.sol PipeFactory.sol
 cd ..
 
 echo ""

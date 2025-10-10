@@ -160,12 +160,18 @@ fn parse_provider(url: &str) -> Result<String> {
 }
 
 fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
-    // For now, just pass through the URL
-    // TODO: Add provider-specific URL building
-    let mut request_url = url.replace("://", ".");
+    // Handle HTTP/HTTPS URLs directly
+    let mut request_url = if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_string()
+    } else {
+        // For provider://resource format, this needs provider-specific mapping
+        // TODO: Add provider-specific URL building
+        url.replace("://", ".")
+    };
 
     if let Some(prompt) = prompt {
-        request_url = format!("{}?prompt={}", request_url, urlencoding::encode(prompt));
+        let separator = if request_url.contains('?') { "&" } else { "?" };
+        request_url = format!("{}{}prompt={}", request_url, separator, urlencoding::encode(prompt));
     }
 
     Ok(request_url)
