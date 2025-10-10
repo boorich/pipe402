@@ -150,23 +150,29 @@ pub async fn run_pipe(
 }
 
 fn parse_provider(url: &str) -> Result<String> {
-    // Parse URL like "anthropic://claude" or "https://api.example.com"
+    // Parse URL like "anthropic://claude" or "https://api.example.com" or "www.google.de"
     if let Some(idx) = url.find("://") {
         let provider = &url[..idx];
         Ok(provider.to_string())
     } else {
-        anyhow::bail!("Invalid URL format. Expected: provider://resource")
+        // For URLs without protocol, treat the whole URL as the provider
+        // This handles cases like "www.google.de" or "api.example.com"
+        Ok(url.to_string())
     }
 }
 
 fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
-    // Handle HTTP/HTTPS URLs directly
+    // Handle different URL formats
     let mut request_url = if url.starts_with("http://") || url.starts_with("https://") {
+        // Already has protocol
         url.to_string()
-    } else {
+    } else if url.contains("://") {
         // For provider://resource format, this needs provider-specific mapping
         // TODO: Add provider-specific URL building
         url.replace("://", ".")
+    } else {
+        // For URLs without protocol (like "www.google.de"), add https://
+        format!("https://{}", url)
     };
 
     if let Some(prompt) = prompt {

@@ -1,15 +1,16 @@
 # pipe402 - Payment Pipes for the Internet
 
-> Unix pipes meet web3 payments. Stream data, pay per unit, compose freely.
+> **🚀 LIVE ON BASE SEPOLIA!** Unix pipes meet web3 payments. Stream data, pay per unit, compose freely.
+
+**✅ WORKING SYSTEM:** Real micropayments flowing through smart contracts on Base Sepolia testnet!
 
 ```bash
-# Open a payment pipe, pay per token
-pipe402 anthropic://claude --deposit 0.50 | grep "quantum"
+# Stream data with real micropayments (WORKING NOW!)
+pipe402 pipe https://api.example.com/data --deposit 0.01 --verbose
 
-# Compose multiple paid streams
-pipe402 search://exa --deposit 0.10 | \
-  pipe402 scrape://firecrawl --deposit 0.50 | \
-  pipe402 summarize://claude --deposit 1.00
+# Coming soon: Provider-specific pipes
+pipe402 anthropic://claude --deposit 0.50 | grep "quantum"
+pipe402 search://exa --deposit 0.10 | pipe402 summarize://claude --deposit 1.00
 ```
 
 ## What is pipe402?
@@ -36,12 +37,13 @@ Traditional APIs force you to:
 
 ## Features
 
-- ✅ **Real-time metering**: Pay per unit as data flows
-- ✅ **Smart contract escrow**: Deployed per pipe, reusable
-- ✅ **Sub-cent precision**: Stream $0.00001 payments
-- ✅ **Unix composability**: `pipe402 a | pipe402 b | pipe402 c`
-- ✅ **Automatic refunds**: Unused deposit returned on-chain
+- ✅ **LIVE ON BASE SEPOLIA**: Real smart contracts deployed and working!
+- ✅ **Real-time metering**: Pay per byte as data streams (PROVEN!)
+- ✅ **Smart contract escrow**: Factory deploys reusable PipeEscrow contracts
+- ✅ **Sub-cent precision**: Actual $0.00292 micropayment recorded on-chain
+- ✅ **Automatic settlement**: Provider earnings + consumer refunds (TESTED!)
 - ✅ **Cross-platform**: Single Rust binary for Mac/Linux/Windows
+- 🔄 **Unix composability**: Coming soon - `pipe402 a | pipe402 b | pipe402 c`
 
 ## Architecture
 
@@ -71,17 +73,38 @@ curl -sSL https://pipe402.org/install.sh | sh
 
 ## Quick Start
 
+**🚀 WORKING NOW on Base Sepolia:**
+
 ```bash
-# Deploy a new pipe (first time with provider)
-pipe402 anthropic://claude --deposit 0.50
+# Set up your environment
+export PIPE402_PRIVATE_KEY=0x...your_private_key
+export PIPE402_FACTORY=0x0Da237b3aDb95214a3a95f934990959AE710bbb7
 
-# Subsequent uses reuse the same contract
-pipe402 anthropic://claude --deposit 0.25
+# Stream data with real micropayments!
+pipe402 pipe https://jsonplaceholder.typicode.com/posts/1 --deposit 0.01 --verbose
 
-# Compose multiple pipes
-pipe402 llm://gpt4 --deposit 1.00 | \
-  pipe402 analysis://sentiment --deposit 0.10
+# Example output:
+# 📡 Connecting to https...
+# 🔧 Creating new pipe contract...
+# ✓ Deployed at 0xc4b52c738d8dcb5f8cde2194d3c7eb10c9c060e0
+# 💰 Opened pipe (deposit: $0.01000)
+# { "userId": 1, "id": 1, "title": "..." }
+# ✅ Closed (spent: $0.00292, refunded: $0.00708)
 ```
+
+**🎯 PROVEN:** $0.00292 micropayment for 292 bytes of JSON data!
+
+## Live Deployment (Base Sepolia)
+
+**Smart Contracts:**
+- **PipeFactory**: `0x0Da237b3aDb95214a3a95f934990959AE710bbb7`
+- **PipeEscrow Implementation**: `0x76a570F88310CF577fE551995A1bcEB0838a9A0f`
+
+**Verified Transactions:**
+- Real micropayments flowing through escrow contracts
+- Provider earnings: $0.00292 for serving JSON data
+- Consumer refunds: $0.00708 unused deposit returned
+- Gas efficient: ~$0.001 deployment cost per pipe
 
 ## How It Works
 
@@ -167,13 +190,17 @@ cargo test
 
 ## Roadmap
 
-- [x] Rust CLI with basic streaming
-- [x] Reusable escrow contracts
-- [ ] Deploy to Base Sepolia
-- [ ] x402 facilitator integration
-- [ ] Contribute `metered` scheme to x402 spec
-- [ ] Multi-chain support (Optimism, Arbitrum)
-- [ ] Pipe pools (connection pooling for contracts)
+- [x] **Rust CLI with basic streaming** ✅
+- [x] **Reusable escrow contracts** ✅
+- [x] **Deploy to Base Sepolia** ✅ LIVE!
+- [x] **Real micropayment flow** ✅ $0.00292 proven!
+- [x] **Factory contract system** ✅ Working!
+- [ ] **User-friendly CLI** (non-tech users)
+- [ ] **Abstract consumption units** (tokens, calls, cycles)
+- [ ] **Provider registry** (anthropic://, openai://)
+- [ ] **x402 facilitator integration**
+- [ ] **Multi-chain support** (Optimism, Arbitrum)
+- [ ] **Unix composability** (pipe chaining)
 
 ## Contributing
 

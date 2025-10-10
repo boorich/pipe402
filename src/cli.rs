@@ -72,5 +72,28 @@ pub enum Commands {
         #[arg(short, long)]
         show: bool,
     },
+
+    /// Setup wizard for new users
+    #[command(visible_alias = "init")]
+    Setup,
+
+    /// Get testnet ETH for your wallet
+    Fund,
+
+    /// Stream data from URL (simplified interface)
+    Stream {
+        /// URL to stream from
+        url: String,
+
+        /// Amount to deposit (default: 0.01)
+        #[arg(short, long, default_value = "0.01")]
+        deposit: f64,
+    },
+
+    /// Check wallet balance
+    Balance,
+
+    /// Show transaction history
+    History,
 }
 

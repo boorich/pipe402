@@ -40,6 +40,7 @@ directories = "5.0"
 chrono = { version = "0.4", features = ["serde"] }
 rand = "0.8"
 urlencoding = "2.1"
+hex = "0.4"
 
 # Logging
 tracing = "0.1"
