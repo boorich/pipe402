@@ -102,17 +102,29 @@ cargo build --release --features ethers
 # Install globally (optional)
 sudo cp target/release/pipe402 /usr/local/bin/
 
-# Setup wallet and get testnet funds
+# Setup wallet and get testnet funds (guided wizard)
 pipe402 setup
 ```
 
+**The setup wizard will:**
+1. 🔑 Generate a new wallet for you
+2. 💰 Guide you to get free Base Sepolia ETH from faucets
+3. ✅ Verify your balance before proceeding  
+4. 🚀 Test your first micropayment stream
+
+**No crypto knowledge required!** The wizard handles everything.
+
+**Need more funds later?** Just run `pipe402 fund` for faucet links.
+
 ## Smart Contracts
 
-**Base Sepolia Testnet:**
-- Factory: `0x0Da237b3aDb95214a3a95f934990959AE710bbb7`
+**Base Sepolia Testnet (Default):**
+- Factory: `0x0Da237b3aDb95214a3a95f934990959AE710bbb7` (pre-configured)
 - Creates minimal proxy escrow contracts per consumer+provider pair
 - Trustless: Neither party can steal funds
 - Automatic refunds when pipe closes
+
+**Works out of the box** - no configuration needed for testing!
 
 **Deploy your own:**
 ```bash

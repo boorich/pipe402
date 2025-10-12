@@ -17,7 +17,9 @@ impl Default for Config {
         Self {
             network: "base-sepolia".to_string(),
             rpc_url: "https://sepolia.base.org".to_string(),
-            factory_address: std::env::var("PIPE402_FACTORY").ok(),
+            factory_address: std::env::var("PIPE402_FACTORY")
+                .ok()
+                .or_else(|| Some("0x0Da237b3aDb95214a3a95f934990959AE710bbb7".to_string())),
             private_key: std::env::var("PIPE402_PRIVATE_KEY").ok(),
         }
     }
