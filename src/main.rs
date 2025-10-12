@@ -3,6 +3,7 @@ mod config;
 mod escrow;
 mod pipe;
 mod registry;
+mod units;
 
 use anyhow::Result;
 use clap::Parser;

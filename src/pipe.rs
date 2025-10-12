@@ -6,6 +6,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::escrow::PipeEscrow;
 use crate::registry::PipeRegistry;
+use crate::units::{ConsumptionTracker, X402Headers};
 
 pub async fn run_pipe(
     url: String,
@@ -62,7 +63,6 @@ pub async fn run_pipe(
     let request_url = build_request_url(&url, prompt.as_deref())?;
 
     // Stream data
-    let mut total_units = 0u64;
     let client = reqwest::Client::new();
     let response = client
         .get(&request_url)
@@ -74,19 +74,33 @@ pub async fn run_pipe(
         anyhow::bail!("Provider returned error: {}", response.status());
     }
 
+    // Check for x402 headers to determine pricing model
+    let x402_headers = X402Headers::from_headers(response.headers());
+    let mut consumption_tracker = ConsumptionTracker::from_x402_headers(&x402_headers, rate);
+
+    if verbose && x402_headers.has_pricing_info() {
+        eprintln!(
+            "{} Provider pricing: {} at ${:.5} per {}",
+            "💡".bold(),
+            x402_headers.unit_type.as_ref().unwrap(),
+            x402_headers.unit_price.unwrap(),
+            x402_headers.unit_type.as_ref().unwrap()
+        );
+    }
+
     let mut stream = response.bytes_stream();
     let mut stdout = io::stdout();
 
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.context("Error reading from stream")?;
 
-        // Calculate units (bytes for now, could be tokens for LLMs)
-        let units = chunk.len() as u64;
-        total_units += units;
-
-        // Deduct from escrow
+        // Update consumption using the tracker (handles both x402 and byte-based)
+        let chunk_cost = consumption_tracker.update_consumption(&x402_headers, chunk.len());
+        
+        // Deduct from escrow (convert cost back to units for escrow)
+        let units_for_escrow = (chunk_cost / rate) as u64;
         escrow
-            .deduct(units)
+            .deduct(units_for_escrow)
             .await
             .context("Failed to deduct from escrow")?;
 
@@ -97,22 +111,23 @@ pub async fn run_pipe(
         stdout.flush()?;
 
         // Progress update
+        let total_units = consumption_tracker.unit.units_consumed();
         if verbose && total_units % 1000 == 0 {
-            let spent = (total_units as f64) * rate;
+            let spent = consumption_tracker.unit.total_cost();
             let remaining = deposit - spent;
             eprintln!(
                 "{} {}",
                 "💸".dimmed(),
                 format!(
-                    "Consumed {} units (${:.5} spent, ${:.5} remaining)",
-                    total_units, spent, remaining
+                    "Consumed {} (${:.5} spent, ${:.5} remaining)",
+                    consumption_tracker.summary(), spent, remaining
                 )
                 .dimmed()
             );
         }
 
         // Check if we're running out of funds
-        let spent = (total_units as f64) * rate;
+        let spent = consumption_tracker.unit.total_cost();
         if spent > deposit * 0.95 {
             if verbose {
                 eprintln!(
@@ -126,7 +141,7 @@ pub async fn run_pipe(
     }
 
     // Close pipe
-    let final_spent = (total_units as f64) * rate;
+    let final_spent = consumption_tracker.unit.total_cost();
     let refund = deposit - final_spent;
 
     escrow.close().await.context("Failed to close pipe")?;
@@ -140,6 +155,11 @@ pub async fn run_pipe(
                 final_spent, refund
             )
             .green()
+        );
+        eprintln!(
+            "{} Final consumption: {}",
+            "📊".dimmed(),
+            consumption_tracker.summary().dimmed()
         );
     }
 
@@ -171,8 +191,12 @@ fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
         // TODO: Add provider-specific URL building
         url.replace("://", ".")
     } else {
-        // For URLs without protocol (like "www.google.de"), add https://
-        format!("https://{}", url)
+        // For URLs without protocol, detect localhost and use http, otherwise https
+        if url.starts_with("localhost") || url.starts_with("127.0.0.1") {
+            format!("http://{}", url)
+        } else {
+            format!("https://{}", url)
+        }
     };
 
     if let Some(prompt) = prompt {

@@ -1,34 +1,22 @@
 # Rust
 /target/
-**/*.rs.bk
 Cargo.lock
 
-# Solidity
-/contracts/out/
-/contracts/cache/
-/contracts/broadcast/
+# Foundry
+contracts/out/
+contracts/cache/
+contracts/node_modules/
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
-*~
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Config
+# Local config
+deployment.json
 .env
-.env.local
-*.key
-*.pem
-
-# Build artifacts
-/dist/
-/build/
-
-# Dependencies
-node_modules/
-

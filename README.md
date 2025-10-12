@@ -1,221 +1,173 @@
-# pipe402 - Payment Pipes for the Internet
+# pipe402
 
-> **🚀 LIVE ON BASE SEPOLIA!** Unix pipes meet web3 payments. Stream data, pay per unit, compose freely.
+> **A pipe for money.** Stream funds into an escrow buffer. Consuming processes drain it in real-time.
 
-**✅ WORKING SYSTEM:** Real micropayments flowing through smart contracts on Base Sepolia testnet!
-
-```bash
-# Stream data with real micropayments (WORKING NOW!)
-pipe402 pipe https://api.example.com/data --deposit 0.01 --verbose
-
-# Coming soon: Provider-specific pipes
-pipe402 anthropic://claude --deposit 0.50 | grep "quantum"
-pipe402 search://exa --deposit 0.10 | pipe402 summarize://claude --deposit 1.00
-```
-
-## What is pipe402?
-
-**Payment pipes** bring the Unix philosophy to web3 payments:
-- **Composable**: Pipe paid streams together like Unix commands
-- **Metered**: Pay only for what you consume (tokens, bytes, events)
-- **Trustless**: Smart contract escrow, no intermediaries
-- **Reusable**: Contracts persist across sessions (like file descriptors)
-
-## Philosophy
-
-Traditional APIs force you to:
-1. Create accounts
-2. Pre-load balances
-3. Trust their billing
-4. Wait for refunds
-
-**Payment pipes let you:**
-1. Open a stream → deposit to escrow
-2. Read data → micropayments deducted
-3. Close stream → auto-refund remaining
-4. **No trust required** (verified on-chain)
-
-## Features
-
-- ✅ **LIVE ON BASE SEPOLIA**: Real smart contracts deployed and working!
-- ✅ **Real-time metering**: Pay per byte as data streams (PROVEN!)
-- ✅ **Smart contract escrow**: Factory deploys reusable PipeEscrow contracts
-- ✅ **Sub-cent precision**: Actual $0.00292 micropayment recorded on-chain
-- ✅ **Automatic settlement**: Provider earnings + consumer refunds (TESTED!)
-- ✅ **Cross-platform**: Single Rust binary for Mac/Linux/Windows
-- 🔄 **Unix composability**: Coming soon - `pipe402 a | pipe402 b | pipe402 c`
-
-## Architecture
-
-```
-User → pipe402 CLI → PipeEscrow (on-chain) → Provider
-         ↓                ↓
-      deposit          deduct per unit
-         ↓                ↓
-      stream data    settle & refund
-```
-
-Each pipe creates/reuses a smart contract that:
-1. Holds user's deposit in escrow
-2. Allows provider to deduct costs in real-time
-3. Auto-refunds unused balance on close
-4. Persists for future reuse (same consumer + provider)
-
-## Installation
+**That's it.** Simple as Unix pipes, but for payments.
 
 ```bash
-# From source (Rust required)
-cargo install pipe402
-
-# Or download binary
-curl -sSL https://pipe402.org/install.sh | sh
+# Money flows in → escrow buffer → consuming process drains it → auto-refund remainder
+pipe402 stream api.com/data --deposit 0.01
 ```
 
-## Quick Start
+## The Concept
 
-**🚀 WORKING NOW on Base Sepolia:**
+**Traditional payments:** Pay upfront, hope you get what you paid for.
 
-```bash
-# Set up your environment
-export PIPE402_PRIVATE_KEY=0x...your_private_key
-export PIPE402_FACTORY=0x0Da237b3aDb95214a3a95f934990959AE710bbb7
+**pipe402:** Money flows through a pipe into an escrow buffer. The consuming process (API, service, stream) drains funds as it delivers value. When you're done, remaining funds flow back to you automatically.
 
-# Stream data with real micropayments!
-pipe402 pipe https://jsonplaceholder.typicode.com/posts/1 --deposit 0.01 --verbose
-
-# Example output:
-# 📡 Connecting to https...
-# 🔧 Creating new pipe contract...
-# ✓ Deployed at 0xc4b52c738d8dcb5f8cde2194d3c7eb10c9c060e0
-# 💰 Opened pipe (deposit: $0.01000)
-# { "userId": 1, "id": 1, "title": "..." }
-# ✅ Closed (spent: $0.00292, refunded: $0.00708)
+```
+[Your Wallet] → [pipe402] → [Escrow Buffer] → [Consuming Process]
+     $0.01         ↓           $0.01            drains $0.00001/byte
+                   ↓              ↓             
+                   ↓         [Remaining: $0.007]
+                   ↓              ↓
+                   ← ← ← ← ← [Auto-refund] ← ← ←
 ```
 
-**🎯 PROVEN:** $0.00292 micropayment for 292 bytes of JSON data!
-
-## Live Deployment (Base Sepolia)
-
-**Smart Contracts:**
-- **PipeFactory**: `0x0Da237b3aDb95214a3a95f934990959AE710bbb7`
-- **PipeEscrow Implementation**: `0x76a570F88310CF577fE551995A1bcEB0838a9A0f`
-
-**Verified Transactions:**
-- Real micropayments flowing through escrow contracts
-- Provider earnings: $0.00292 for serving JSON data
-- Consumer refunds: $0.00708 unused deposit returned
-- Gas efficient: ~$0.001 deployment cost per pipe
+**No subscriptions. No pre-loading balances. No trust required.**
 
 ## How It Works
 
-### 1. First Use (Deploy)
-```bash
-$ pipe402 anthropic://claude --deposit 0.50 --verbose
+1. **Open pipe** → Deposit funds to smart contract escrow
+2. **Stream data** → Service drains funds per unit consumed (bytes, tokens, seconds, etc.)
+3. **Close pipe** → Auto-refund remaining balance
 
-🔧 Creating new pipe...
-💰 Deployed escrow at 0x123... (gas: $0.001)
-🔓 Opened pipe (deposit: $0.50)
-📡 Streaming from anthropic://claude...
-💸 Consumed 145 tokens ($0.00145)
-💸 Consumed 89 tokens ($0.00089)
-✅ Closed (spent: $0.00234, refunded: $0.49766)
+The escrow contract sits between you and the service. Neither party can cheat.
+
+## Examples
+
+### Basic Web Streaming
+```bash
+# Stream a webpage, pay per byte
+pipe402 stream google.com --deposit 0.01
 ```
 
-### 2. Subsequent Use (Reuse)
+### AI Token Consumption  
 ```bash
-$ pipe402 anthropic://claude --deposit 0.25 --verbose
+# Service defines pricing: $0.01 per token
+pipe402 stream ai-service.com/chat?prompt="Hello" --deposit 0.50
 
-♻️  Reusing existing pipe at 0x123...
-🔓 Opened pipe (deposit: $0.25)
-📡 Streaming...
+# Automatically detects: "tokens at $0.01 per token"
+# Consumes exactly what the AI uses, refunds the rest
 ```
 
-**60% gas savings!** Contract already deployed.
+### Time-based Services
+```bash
+# Audio streaming: $0.001 per second
+pipe402 stream audio.com/stream --deposit 0.10
 
-## x402 Protocol
+# Automatically detects: "seconds at $0.001 per second"  
+# Pay for exactly how long you listen
+```
 
-pipe402 extends the [x402 protocol](https://github.com/coinbase/x402) with a new **metered** payment scheme:
+### API Calls
+```bash
+# API service: $0.05 per request
+pipe402 stream data-api.com/query --deposit 0.20
 
-- **x402 `exact`**: Fixed payment (e.g., $0.01 per API call)
-- **pipe402 `metered`**: Variable payment (e.g., $0.00001 per token)
+# Automatically detects: "requests at $0.05 per request"
+# Pay per API call, not monthly subscription
+```
 
-See [SPEC.md](./SPEC.md) for full protocol specification.
+## Provider Integration
+
+Services define their own pricing by adding HTTP headers:
+
+```http
+HTTP/1.1 200 OK
+x402-unit-type: tokens
+x402-unit-price: 0.01
+x402-units-consumed: 150
+```
+
+**That's it.** Any service can become pipe402-compatible by adding three headers. No SDK, no registration, no complexity.
+
+Supported unit types:
+- `bytes` - Raw data (default)
+- `tokens` - AI/LLM tokens  
+- `seconds` - Time-based consumption
+- `requests` - API calls
+- `frames` - Video frames
+- `anything` - Providers can define custom units
+
+## Setup
+
+```bash
+# Clone and build
+git clone https://github.com/[YOUR_USERNAME]/pipe402
+cd pipe402
+./scripts/init.sh
+cargo build --release --features ethers
+
+# Install globally (optional)
+sudo cp target/release/pipe402 /usr/local/bin/
+
+# Setup wallet and get testnet funds
+pipe402 setup
+```
+
+## Smart Contracts
+
+**Base Sepolia Testnet:**
+- Factory: `0x0Da237b3aDb95214a3a95f934990959AE710bbb7`
+- Creates minimal proxy escrow contracts per consumer+provider pair
+- Trustless: Neither party can steal funds
+- Automatic refunds when pipe closes
+
+**Deploy your own:**
+```bash
+cd contracts
+forge build
+forge create PipeEscrow --rpc-url [YOUR_RPC] --private-key [YOUR_KEY]
+forge create PipeFactory --constructor-args [ESCROW_ADDRESS] --rpc-url [YOUR_RPC] --private-key [YOUR_KEY]
+```
+
+## Test Provider
+
+Try different pricing models with the included test server:
+
+```bash
+# Start test provider
+python3 examples/x402-provider.py
+
+# Test token-based pricing
+pipe402 stream "localhost:8402/tokens?prompt=Hello" --deposit 0.10
+
+# Test time-based pricing
+pipe402 stream "localhost:8402/seconds?duration=5" --deposit 0.05
+
+# Test request-based pricing  
+pipe402 stream localhost:8402/requests --deposit 0.10
+```
+
+## Architecture
+
+**Rust CLI** (`src/`) - Handles streaming, escrow interaction, consumption tracking
+
+**Smart Contracts** (`contracts/`) - Trustless escrow and factory for creating pipes
+
+**x402 Protocol** - HTTP headers for provider-defined pricing
+
+**Key insight:** The escrow contract is the "pipe buffer" - money flows in, gets consumed in real-time, remainder flows back out.
 
 ## Use Cases
 
-### LLM Streaming
-```bash
-pipe402 anthropic://claude \
-  --deposit 1.00 \
-  --prompt "Explain quantum computing" \
-  | less
-```
+- **AI Services** - Pay per token, not monthly subscriptions
+- **Data APIs** - Pay per request, not flat fees  
+- **Media Streaming** - Pay per second/frame, not bundles
+- **Compute Services** - Pay per CPU cycle, not reserved instances
+- **Any metered service** - Fair pricing based on actual consumption
 
-### Real-time Data
-```bash
-pipe402 data://crypto-prices \
-  --deposit 5.00 \
-  --format json \
-  | jq '.BTC.price'
-```
+## Why This Matters
 
-### Agent Workflows
-```bash
-# Search → Scrape → Summarize (3 paid streams)
-pipe402 search://exa --deposit 0.10 --query "quantum computing" | \
-  jq -r '.results[].url' | \
-  xargs -I {} pipe402 scrape://firecrawl --deposit 0.50 --url {} | \
-  pipe402 summarize://claude --deposit 1.00
-```
+**Current internet:** Pay upfront, hope for the best, fight for refunds.
 
-## Development
+**pipe402 internet:** Money flows like data. Pay for exactly what you consume. Automatic settlement. No trust required.
 
-```bash
-# Clone
-git clone https://github.com/yourusername/pipe402
-cd pipe402
-
-# Build
-cargo build --release
-
-# Run tests
-cargo test
-
-# Deploy contracts (Base Sepolia)
-./scripts/deploy.sh --network base-sepolia
-
-# Run demo
-./examples/demo.sh
-```
-
-## Roadmap
-
-- [x] **Rust CLI with basic streaming** ✅
-- [x] **Reusable escrow contracts** ✅
-- [x] **Deploy to Base Sepolia** ✅ LIVE!
-- [x] **Real micropayment flow** ✅ $0.00292 proven!
-- [x] **Factory contract system** ✅ Working!
-- [ ] **User-friendly CLI** (non-tech users)
-- [ ] **Abstract consumption units** (tokens, calls, cycles)
-- [ ] **Provider registry** (anthropic://, openai://)
-- [ ] **x402 facilitator integration**
-- [ ] **Multi-chain support** (Optimism, Arbitrum)
-- [ ] **Unix composability** (pipe chaining)
-
-## Contributing
-
-This is a proof-of-concept for the x402 protocol. We plan to:
-1. Demo the working implementation
-2. Propose the `metered` scheme to x402
-3. Integrate as official x402 extension
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
-
-## License
-
-MIT
+**It's not just micropayments - it's a new economic model for the internet.**
 
 ---
 
-**stdin/stdout for money.** 💰 → 📡 → ✅
-
+**License:** MIT  
+**Network:** Base Sepolia (testnet)  
+**Status:** Working prototype - real micropayments flowing through smart contracts
