@@ -87,10 +87,10 @@ Private key for wallet transactions. Required for payments.
 Contract address for pipe factory. Defaults to Base Sepolia testnet factory.
 .TP
 .B PIPE402_NETWORK
-Target blockchain network (default: base-sepolia).
+Target blockchain network. Supports network aliases (base-sepolia, base, anvil) or CAIP-2 format (eip155:84532). Default: base-sepolia.
 .TP
 .B PIPE402_RPC_URL
-RPC endpoint URL (default: https://sepolia.base.org).
+RPC endpoint URL. Can be HTTP/WebSocket URL or CAIP-2 network identifier. Default: https://sepolia.base.org.
 .SH EXAMPLES
 .TP
 Stream data with micropayments:
@@ -102,6 +102,12 @@ Stream with custom prompt:
 Stream with verbose payment tracking:
 .B pipe402 stream localhost:8402/tokens \-\-deposit 0.10 \-v
 .TP
+Test x402 v2 protocol (official standard):
+.B pipe402 stream localhost:8403/data \-\-deposit 0.01
+.TP
+Test x402 v1 protocol (legacy custom headers):
+.B pipe402 stream localhost:8402/tokens \-\-deposit 0.10
+.TP
 Setup new wallet:
 .B pipe402 setup
 .TP
@@ -109,7 +115,19 @@ Check wallet balance:
 .B pipe402 balance
 .SH X402 PROTOCOL
 .B pipe402
-extends the x402 protocol for metered payments. Providers can specify custom consumption units using HTTP headers:
+supports both x402 v1 (custom headers) and x402 v2 (official protocol) for metered payments.
+.SS X402 v2 Protocol (Official Standard)
+The official x402 v2 protocol uses standardized HTTP headers with base64-encoded JSON payloads:
+.TP
+.B PAYMENT-REQUIRED
+Base64-encoded JSON containing payment requirements, resource info, and accepted payment schemes. Sent with 402 Payment Required responses.
+.TP
+.B PAYMENT-SIGNATURE
+Base64-encoded JSON containing payment payload with authorization signature. Sent by client after receiving PAYMENT-REQUIRED.
+.PP
+Supports CAIP-2 network format (e.g., eip155:84532 for Base Sepolia) and EIP-3009 "exact" payment scheme with Transfer with Authorization.
+.SS X402 v1 Protocol (Legacy Custom Headers)
+Legacy support for custom HTTP headers (maintained for backward compatibility):
 .TP
 .B x402-unit-type
 Unit of consumption (tokens, seconds, requests, frames, bytes, or custom).
@@ -171,7 +189,7 @@ The payment pipe concept extends the traditional UNIX pipe with economic flow, e
 .BR cast (1)
 .SH STANDARDS
 .B pipe402
-implements the x402 protocol for HTTP-based micropayments and uses ERC-1167 minimal proxies for efficient contract deployment.
+implements both x402 v1 (custom headers) and x402 v2 (official protocol) for HTTP-based micropayments. Uses ERC-1167 minimal proxies for efficient contract deployment and supports CAIP-2 network identifiers and EIP-3009 Transfer with Authorization.
 .SH HISTORY
 A
 .B pipe402
