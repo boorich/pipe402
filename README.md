@@ -152,6 +152,29 @@ pipe402 stream "localhost:8402/seconds?duration=5" --deposit 0.05
 pipe402 stream localhost:8402/requests --deposit 0.10
 ```
 
+### x402 v2 Protocol (Official Standard)
+
+```bash
+# Start x402 v2 provider (official protocol)
+python3 examples/x402-provider-v2.py
+
+# Test v2 basic data endpoint
+pipe402 stream localhost:8403/data --deposit 0.01
+
+# Test v2 AI tokens with dynamic pricing
+pipe402 stream "localhost:8403/tokens?prompt=Hello" --deposit 0.05
+
+# Test v2 streaming with time-based pricing
+pipe402 stream "localhost:8403/stream?duration=3" --deposit 0.01
+```
+
+**v2 Features:**
+- ✅ Official x402 v2 protocol compliance
+- ✅ CAIP-2 network format (`eip155:84532`)
+- ✅ `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` headers
+- ✅ Base64 encoded JSON payloads
+- ✅ Proper ResourceInfo separation
+
 ## Architecture
 
 **Rust CLI** (`src/`) - Handles streaming, escrow interaction, consumption tracking
