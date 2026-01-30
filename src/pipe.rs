@@ -6,7 +6,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::escrow::PipeEscrow;
 use crate::registry::PipeRegistry;
-use crate::units::{ConsumptionTracker, X402Headers, PaymentInfo, parse_payment_required_v2};
+use crate::units::{ConsumptionTracker, X402Headers, PaymentInfo, parse_payment_required_v2, PaymentPayloadV2, encode_payment_payload_v2};
 
 pub async fn run_pipe(
     url: String,
@@ -45,7 +45,7 @@ pub async fn run_pipe(
     }
 
     // Open pipe with deposit
-    let mut escrow = PipeEscrow::new(escrow_address);
+    let mut escrow = PipeEscrow::new(escrow_address.clone());
     escrow
         .open(deposit, rate)
         .await
@@ -64,7 +64,7 @@ pub async fn run_pipe(
 
     // Stream data
     let client = reqwest::Client::new();
-    let response = client
+    let mut response = client
         .get(&request_url)
         .send()
         .await
@@ -77,20 +77,41 @@ pub async fn run_pipe(
             if let Ok(header_str) = payment_required_header.to_str() {
                 match parse_payment_required_v2(header_str) {
                     Ok(payment_required) => {
-                        anyhow::bail!("Payment required (v2): {} - {}", 
-                            payment_required.accepts.first()
-                                .map(|req| format!("{} {}", req.amount, req.asset))
-                                .unwrap_or_else(|| "Unknown amount".to_string()),
-                            payment_required.error.unwrap_or_else(|| "Payment required".to_string())
-                        );
+                        if verbose {
+                            eprintln!(
+                                "{} {}",
+                                "💳".yellow().bold(),
+                                format!("Payment required (v2): {} {}", 
+                                    payment_required.accepts.first()
+                                        .map(|req| format!("{} {}", req.amount, req.asset))
+                                        .unwrap_or_else(|| "Unknown amount".to_string()),
+                                    payment_required.error.as_deref().unwrap_or("Payment required")
+                                ).yellow()
+                            );
+                        }
+                        
+                        // Attempt v2 payment flow
+                        response = handle_v2_payment_required(
+                            &client,
+                            &request_url,
+                            &payment_required,
+                            &escrow_address,
+                            verbose,
+                        ).await?;
+                        
+                        // Continue with the response from the payment request
                     }
                     Err(_) => {
                         // Not valid v2 format, continue with normal processing
+                        anyhow::bail!("Provider returned error: {}", response.status());
                     }
                 }
+            } else {
+                anyhow::bail!("Provider returned error: {}", response.status());
             }
+        } else {
+            anyhow::bail!("Provider returned error: {}", response.status());
         }
-        anyhow::bail!("Provider returned error: {}", response.status());
     }
 
     if !response.status().is_success() {
@@ -259,6 +280,89 @@ fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
     }
 
     Ok(request_url)
+}
+
+/// Create a v2 payment payload for the given payment requirements
+/// Note: This is a placeholder implementation that creates a mock payment payload
+/// In a real implementation, this would involve creating proper cryptographic signatures
+fn create_payment_payload_v2(
+    payment_required: &crate::units::PaymentRequiredV2,
+    _escrow_address: &str,
+) -> Result<PaymentPayloadV2> {
+    // For now, we'll create a mock payment payload
+    // In a real implementation, this would involve:
+    // 1. Creating an EIP-3009 authorization
+    // 2. Signing it with the user's private key
+    // 3. Including the signature and authorization in the payload
+    
+    let first_requirement = payment_required.accepts.first()
+        .ok_or_else(|| anyhow::anyhow!("No payment requirements found"))?;
+
+    // Mock authorization data (in reality, this would be properly signed)
+    let mock_authorization = serde_json::json!({
+        "from": "0x857b06519E91e3A54538791bDbb0E22373e36b66", // Mock payer address
+        "to": first_requirement.pay_to,
+        "value": first_requirement.amount,
+        "validAfter": (chrono::Utc::now().timestamp() - 60).to_string(),
+        "validBefore": (chrono::Utc::now().timestamp() + 3600).to_string(),
+        "nonce": format!("0x{:064x}", rand::random::<u64>())
+    });
+
+    let mock_signature = "0x2d6a7588d6acca505cbf0d9a4a227e0c52c6c34008c8e8986a1283259764173608a2ce6496642e377d6da8dbbf5836e9bd15092f9ecab05ded3d6293af148b571c";
+
+    let payload = PaymentPayloadV2 {
+        x402_version: 2,
+        resource: Some(payment_required.resource.clone()),
+        accepted: first_requirement.clone(),
+        payload: serde_json::json!({
+            "signature": mock_signature,
+            "authorization": mock_authorization
+        }),
+        extensions: None,
+    };
+
+    Ok(payload)
+}
+
+/// Handle v2 payment flow when a 402 response is received
+async fn handle_v2_payment_required(
+    client: &reqwest::Client,
+    url: &str,
+    payment_required: &crate::units::PaymentRequiredV2,
+    escrow_address: &str,
+    verbose: bool,
+) -> Result<reqwest::Response> {
+    if verbose {
+        eprintln!(
+            "{} {}",
+            "💳".bold(),
+            "Creating v2 payment authorization...".dimmed()
+        );
+    }
+
+    // Create payment payload
+    let payment_payload = create_payment_payload_v2(payment_required, escrow_address)?;
+    
+    // Encode payload
+    let encoded_payload = encode_payment_payload_v2(&payment_payload)?;
+    
+    if verbose {
+        eprintln!(
+            "{} {}",
+            "📤".bold(),
+            "Sending payment request...".dimmed()
+        );
+    }
+
+    // Send request with payment signature
+    let response = client
+        .get(url)
+        .header("PAYMENT-SIGNATURE", encoded_payload)
+        .send()
+        .await
+        .context("Failed to send payment request")?;
+
+    Ok(response)
 }
 
 
