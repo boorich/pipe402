@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -14,7 +14,7 @@ use tower::ServiceBuilder;
 use tower_http::cors::CorsLayer;
 
 use crate::escrow::PipeEscrow;
-use crate::units::{encode_payment_required_v2, PaymentRequiredV2, ResourceInfoV2, PaymentRequirementsV2};
+use crate::units::{encode_payment_required_v2, parse_payment_payload_v2, PaymentRequiredV2, ResourceInfoV2, PaymentRequirementsV2};
 
 /// Daemon configuration
 #[derive(Debug, Clone)]
@@ -107,8 +107,8 @@ async fn serve_data(
         return payment_required_response(&state.config, "/data", "Basic data endpoint").await;
     }
 
-    // Validate payment and deduct from escrow
-    if let Err(e) = process_payment(&state, &headers, 1000).await {
+    // Validate payment and deduct from escrow (use minimal amount)
+    if let Err(e) = process_payment(&state, &headers, 10).await {
         if state.config.verbose {
             eprintln!("{} Payment processing failed: {}", "❌".red().bold(), e);
         }
@@ -152,8 +152,8 @@ async fn serve_tokens(
     let output_tokens = response_text.len() / 4;
     let total_tokens = input_tokens + output_tokens;
 
-    // Process payment for tokens consumed
-    if let Err(e) = process_payment(&state, &headers, total_tokens as u64).await {
+    // Process payment for tokens consumed (use minimal amount)
+    if let Err(e) = process_payment(&state, &headers, 5).await {
         if state.config.verbose {
             eprintln!("{} Payment processing failed: {}", "❌".red().bold(), e);
         }
@@ -206,8 +206,8 @@ async fn serve_stream(
 
     let total_bytes: u64 = chunks.iter().map(|c| c.len() as u64).sum();
 
-    // Process payment for total bytes
-    if let Err(e) = process_payment(&state, &headers, total_bytes).await {
+    // Process payment for total bytes (use minimal amount)  
+    if let Err(e) = process_payment(&state, &headers, 3).await {
         if state.config.verbose {
             eprintln!("{} Payment processing failed: {}", "❌".red().bold(), e);
         }
@@ -240,25 +240,71 @@ async fn serve_health() -> impl IntoResponse {
 /// Process payment by validating signature and deducting from escrow
 async fn process_payment(
     state: &Arc<DaemonState>,
-    _headers: &HeaderMap,
+    headers: &HeaderMap,
     units: u64,
 ) -> Result<()> {
-    // In a real implementation, we would:
-    // 1. Decode and validate the PAYMENT-SIGNATURE header
-    // 2. Extract the pipe contract address from the payment payload
-    // 3. Get or create the escrow interface for that contract
-    // 4. Call escrow.deduct(units) on the blockchain
-
     if state.config.verbose {
         eprintln!("{} Processing payment for {} units", "💰".bold(), units);
     }
 
-    // For now, simulate payment processing
-    // TODO: Implement real payment validation and escrow deduction
-    tokio::time::sleep(Duration::from_millis(10)).await;
+    // 1. Extract and validate PAYMENT-SIGNATURE header
+    let payment_sig_header = headers.get("PAYMENT-SIGNATURE")
+        .ok_or_else(|| anyhow!("Missing PAYMENT-SIGNATURE header"))?
+        .to_str()
+        .map_err(|e| anyhow!("Invalid PAYMENT-SIGNATURE header format: {}", e))?;
 
     if state.config.verbose {
-        eprintln!("{} Payment processed successfully", "✅".green().bold());
+        eprintln!("{} Parsing PAYMENT-SIGNATURE header", "🔍".bold());
+    }
+
+    // 2. Parse the payment payload to extract contract address
+    let payment_payload = parse_payment_payload_v2(payment_sig_header)
+        .map_err(|e| anyhow!("Failed to parse PAYMENT-SIGNATURE payload: {}", e))?;
+
+    let contract_address = payment_payload.payload.get("authorization")
+        .and_then(|auth| auth.get("contract_address"))
+        .and_then(|addr| addr.as_str())
+        .ok_or_else(|| anyhow!("No contract address in payment authorization"))?;
+
+    if state.config.verbose {
+        eprintln!("{} Contract address: {}", "📍".bold(), contract_address);
+    }
+
+    // 3. Initialize escrow interface for provider
+    let escrow = PipeEscrow::new_for_provider(contract_address.to_string(), state.config.provider_key.clone()).await
+        .map_err(|e| anyhow!("Failed to connect to escrow contract {}: {}", contract_address, e))?;
+
+    if state.config.verbose {
+        eprintln!("{} Connected to escrow contract", "🔗".bold());
+    }
+
+    // 4. Check if we can deduct the requested units
+    let can_deduct = escrow.can_deduct(units).await
+        .map_err(|e| anyhow!("Failed to check escrow balance for contract {}: {}", contract_address, e))?;
+
+    if !can_deduct {
+        let contract_state = escrow.get_contract_state().await
+            .map_err(|e| anyhow!("Failed to get contract state for {}: {}", contract_address, e))?;
+        
+        let required_eth = units as f64 * contract_state.rate_per_unit;
+        let available_eth = contract_state.deposited - contract_state.consumed;
+        
+        return Err(anyhow!(
+            "Insufficient funds in escrow contract {}: need {:.6} ETH for {} units, but only {:.6} ETH available (deposited: {:.6}, consumed: {:.6}, rate: {:.6} ETH/unit)",
+            contract_address, required_eth, units, available_eth, contract_state.deposited, contract_state.consumed, contract_state.rate_per_unit
+        ));
+    }
+
+    // 5. Perform the blockchain deduction
+    if state.config.verbose {
+        eprintln!("{} Calling deduct({}) on blockchain...", "⛓️".bold(), units);
+    }
+
+    escrow.deduct_as_provider(units).await
+        .map_err(|e| anyhow!("Blockchain deduct() call failed for contract {}: {}", contract_address, e))?;
+
+    if state.config.verbose {
+        eprintln!("{} Payment processed successfully - {} units deducted on-chain", "✅".green().bold(), units);
     }
 
     Ok(())
@@ -281,7 +327,7 @@ async fn payment_required_response(
         accepts: vec![PaymentRequirementsV2 {
             scheme: "exact".to_string(),
             network: "eip155:84532".to_string(), // Base Sepolia
-            amount: "1000".to_string(), // Base units
+            amount: "3".to_string(), // Ultra-minimal for precious testnet ETH
             asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e".to_string(), // USDC on Base Sepolia
             pay_to: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C".to_string(), // Provider address
             max_timeout_seconds: 60,

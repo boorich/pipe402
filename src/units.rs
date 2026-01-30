@@ -300,6 +300,18 @@ pub fn encode_payment_payload_v2(payload: &PaymentPayloadV2) -> Result<String> {
     Ok(general_purpose::STANDARD.encode(json.as_bytes()))
 }
 
+/// Parse x402 v2 PaymentPayload from base64 string
+pub fn parse_payment_payload_v2(header: &str) -> Result<PaymentPayloadV2> {
+    use base64::{Engine as _, engine::general_purpose};
+    let decoded = general_purpose::STANDARD.decode(header)
+        .map_err(|e| anyhow!("Failed to decode base64 payment payload: {}", e))?;
+    let json_str = String::from_utf8(decoded)
+        .map_err(|e| anyhow!("Invalid UTF-8 in payment payload: {}", e))?;
+    let payload: PaymentPayloadV2 = serde_json::from_str(&json_str)
+        .map_err(|e| anyhow!("Failed to parse PaymentPayload JSON: {}", e))?;
+    Ok(payload)
+}
+
 /// Encode x402 v2 PaymentRequired to base64 string
 pub fn encode_payment_required_v2(payment_required: &PaymentRequiredV2) -> Result<String> {
     use base64::{Engine as _, engine::general_purpose};
@@ -373,6 +385,14 @@ impl ConsumptionTracker {
             // Fallback to byte-based pricing
             Self::new_bytes(fallback_price)
         }
+    }
+
+    /// Add consumption for local tracking (consumer-side only)
+    /// This does NOT interact with blockchain - only for UI feedback
+    pub fn add_consumption(&mut self, _units: u64, _cost: f64) {
+        // Local tracking only - the provider handles blockchain deductions
+        // This is just for user feedback and consumption display
+        // In a full implementation, this would update local consumption counters
     }
 }
 

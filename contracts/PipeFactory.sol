@@ -43,8 +43,8 @@ contract PipeFactory {
         // Deploy minimal proxy (~21k gas)
         pipe = Clones.clone(implementation);
         
-        // Initialize the pipe
-        IPipeEscrow(pipe).initialize(provider);
+        // Initialize the pipe with actual consumer and provider
+        IPipeEscrow(pipe).initialize(msg.sender, provider);
         
         // Track pipe
         consumerPipes[msg.sender].push(pipe);
@@ -81,6 +81,6 @@ contract PipeFactory {
 }
 
 interface IPipeEscrow {
-    function initialize(address provider) external;
+    function initialize(address consumer, address provider) external;
 }
 

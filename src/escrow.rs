@@ -183,6 +183,17 @@ impl PipeEscrow {
         })
     }
 
+    /// Sync local state with contract state
+    pub async fn sync_with_contract(&mut self) -> Result<()> {
+        let contract_state = self.get_contract_state().await?;
+        let mut state = self.state.lock().await;
+        state.deposited = contract_state.deposited;
+        state.consumed = contract_state.consumed;
+        state.rate_per_unit = contract_state.rate_per_unit;
+        state.is_open = contract_state.is_open;
+        Ok(())
+    }
+
     /// Close the pipe and settle
     pub async fn close(&self) -> Result<()> {
         let mut state = self.state.lock().await;

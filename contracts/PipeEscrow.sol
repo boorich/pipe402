@@ -56,14 +56,16 @@ contract PipeEscrow {
     }
     
     /**
-     * @notice Initialize the pipe (called once by factory or consumer)
+     * @notice Initialize the pipe (called once by factory)
+     * @param _consumer The address that will consume the service
      * @param _provider The address that will provide the service
      */
-    function initialize(address _provider) external {
+    function initialize(address _consumer, address _provider) external {
         require(consumer == address(0), "Already initialized");
+        require(_consumer != address(0), "Invalid consumer");
         require(_provider != address(0), "Invalid provider");
         
-        consumer = msg.sender;
+        consumer = _consumer;
         provider = _provider;
         
         emit PipeInitialized(consumer, provider);

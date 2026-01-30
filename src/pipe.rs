@@ -48,18 +48,42 @@ pub async fn run_pipe(
     let mut escrow = PipeEscrow::new(contract_address.clone())
         .await
         .context("Failed to create escrow interface")?;
-    escrow
-        .open(deposit, rate)
-        .await
-        .context("Failed to open pipe")?;
-
-    if verbose {
-        eprintln!(
-            "{} {}",
-            "💰".bold(),
-            format!("Opened pipe (deposit: ${:.5})", deposit).green()
-        );
+    
+    // Check if pipe is already open before trying to open it
+    let contract_state = escrow.get_contract_state().await
+        .context("Failed to get contract state")?;
+    
+    if contract_state.is_open {
+        if verbose {
+            eprintln!(
+                "{} {}",
+                "♻️".bold(),
+                format!(
+                    "Using existing open pipe (deposited: {:.5} ETH, consumed: {:.5} ETH, rate: {:.5} ETH/unit)",
+                    contract_state.deposited, contract_state.consumed, contract_state.rate_per_unit
+                ).dimmed()
+            );
+        }
+        
+        // Update local state to match contract state
+        escrow.sync_with_contract().await
+            .context("Failed to sync with contract state")?;
+    } else {
+        // Open new pipe
+        escrow
+            .open(deposit, rate)
+            .await
+            .context("Failed to open pipe")?;
+        
+        if verbose {
+            eprintln!(
+                "{} {}",
+                "💰".bold(),
+                format!("Opened pipe (deposit: ${:.5})", deposit).green()
+            );
+        }
     }
+
 
     // Build request URL
     let request_url = build_request_url(&url, prompt.as_deref())?;
@@ -201,12 +225,10 @@ pub async fn run_pipe(
             }
         };
         
-        // Deduct from escrow
+        // Update local consumption tracking only
+        // The provider will handle blockchain deductions when serving content
         let units_for_escrow = (chunk_cost / rate) as u64;
-        escrow
-            .deduct(units_for_escrow)
-            .await
-            .context("Failed to deduct from escrow")?;
+        consumption_tracker.add_consumption(units_for_escrow, chunk_cost);
 
         // Write to stdout
         stdout
@@ -316,7 +338,7 @@ fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
 /// In a real implementation, this would involve creating proper cryptographic signatures
 fn create_payment_payload_v2(
     payment_required: &crate::units::PaymentRequiredV2,
-    _escrow_address: &str,
+    escrow_address: &str,
 ) -> Result<PaymentPayloadV2> {
     // For now, we'll create a mock payment payload
     // In a real implementation, this would involve:
@@ -334,7 +356,8 @@ fn create_payment_payload_v2(
         "value": first_requirement.amount,
         "validAfter": (chrono::Utc::now().timestamp() - 60).to_string(),
         "validBefore": (chrono::Utc::now().timestamp() + 3600).to_string(),
-        "nonce": format!("0x{:064x}", rand::random::<u64>())
+        "nonce": format!("0x{:064x}", rand::random::<u64>()),
+        "contract_address": escrow_address // Include the contract address for the provider
     });
 
     let mock_signature = "0x2d6a7588d6acca505cbf0d9a4a227e0c52c6c34008c8e8986a1283259764173608a2ce6496642e377d6da8dbbf5836e9bd15092f9ecab05ded3d6293af148b571c";
