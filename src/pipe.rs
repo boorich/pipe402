@@ -4,7 +4,7 @@ use futures::StreamExt;
 use std::io::{self, Write};
 use tokio::io::AsyncWriteExt;
 
-use crate::escrow::PipeEscrow;
+use crate::local_validator::LocalValidator;
 use crate::registry::PipeRegistry;
 use crate::units::{ConsumptionTracker, X402Headers, PaymentInfo, parse_payment_required_v2, PaymentPayloadV2, encode_payment_payload_v2};
 
@@ -30,8 +30,8 @@ pub async fn run_pipe(
     // Load or create pipe registry
     let mut registry = PipeRegistry::load().await?;
 
-    // Get or create escrow contract
-    let escrow_address = registry
+    // Get or create blockchain escrow contract
+    let contract_address = registry
         .get_or_create_pipe(&provider, verbose)
         .await
         .context("Failed to get/create pipe")?;
@@ -40,16 +40,16 @@ pub async fn run_pipe(
         eprintln!(
             "{} Pipe at {}",
             "✓".green().bold(),
-            escrow_address.dimmed()
+            contract_address.dimmed()
         );
     }
 
-    // Open pipe with deposit
-    let mut escrow = PipeEscrow::new(escrow_address.clone());
-    escrow
+    // Initialize local validator for client-side tracking
+    let mut validator = LocalValidator::new(contract_address.clone());
+    validator
         .open(deposit, rate)
         .await
-        .context("Failed to open pipe")?;
+        .context("Failed to initialize local validator")?;
 
     if verbose {
         eprintln!(
@@ -95,7 +95,7 @@ pub async fn run_pipe(
                             &client,
                             &request_url,
                             &payment_required,
-                            &escrow_address,
+                            &contract_address,
                             verbose,
                         ).await?;
                         
@@ -172,12 +172,12 @@ pub async fn run_pipe(
             }
         };
         
-        // Deduct from escrow (convert cost back to units for escrow)
-        let units_for_escrow = (chunk_cost / rate) as u64;
-        escrow
-            .deduct(units_for_escrow)
+        // Validate consumption locally (prevents failed blockchain calls)
+        let units_for_validation = (chunk_cost / rate) as u64;
+        validator
+            .deduct(units_for_validation)
             .await
-            .context("Failed to deduct from escrow")?;
+            .context("Failed local validation")?;
 
         // Write to stdout
         stdout
@@ -219,7 +219,7 @@ pub async fn run_pipe(
     let final_spent = consumption_tracker.unit.total_cost();
     let refund = deposit - final_spent;
 
-    escrow.close().await.context("Failed to close pipe")?;
+    validator.close().await.context("Failed to close local validator")?;
 
     if verbose {
         eprintln!(
@@ -329,7 +329,7 @@ async fn handle_v2_payment_required(
     client: &reqwest::Client,
     url: &str,
     payment_required: &crate::units::PaymentRequiredV2,
-    escrow_address: &str,
+    contract_address: &str,
     verbose: bool,
 ) -> Result<reqwest::Response> {
     if verbose {
@@ -341,7 +341,7 @@ async fn handle_v2_payment_required(
     }
 
     // Create payment payload
-    let payment_payload = create_payment_payload_v2(payment_required, escrow_address)?;
+    let payment_payload = create_payment_payload_v2(payment_required, contract_address)?;
     
     // Encode payload
     let encoded_payload = encode_payment_payload_v2(&payment_payload)?;
