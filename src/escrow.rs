@@ -1,10 +1,33 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
+use ethers::prelude::*;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+// ABI for PipeEscrow contract
+abigen!(
+    PipeEscrowContract,
+    r#"[
+        function initialize(address provider) external
+        function open(uint256 ratePerUnit) external payable
+        function deduct(uint256 units) external
+        function close() external
+        function balance() external view returns (uint256)
+        function canDeduct(uint256 units) external view returns (bool)
+        function consumer() external view returns (address)
+        function provider() external view returns (address)
+        function deposited() external view returns (uint256)
+        function consumed() external view returns (uint256)
+        function ratePerUnit() external view returns (uint256)
+        function isOpen() external view returns (bool)
+        event PipeOpened(uint256 deposited, uint256 ratePerUnit)
+        event UnitsConsumed(uint256 units, uint256 cost, uint256 totalConsumed)
+        event PipeClosed(uint256 consumed, uint256 refunded)
+    ]"#
+);
+
 /// Interface to deployed PipeEscrow smart contract
 pub struct PipeEscrow {
-    address: String,
+    contract: PipeEscrowContract<SignerMiddleware<Provider<Http>, LocalWallet>>,
     state: Arc<Mutex<EscrowState>>,
 }
 
@@ -17,16 +40,31 @@ struct EscrowState {
 }
 
 impl PipeEscrow {
-    pub fn new(address: String) -> Self {
-        Self {
-            address,
+    pub async fn new(address: String) -> Result<Self> {
+        let config = crate::config::Config::load().await?;
+        
+        // Set up blockchain client
+        let rpc_url = config.get_rpc_url()?;
+        let provider = Provider::<Http>::try_from(&rpc_url)?;
+        let wallet: LocalWallet = config.private_key
+            .ok_or_else(|| anyhow::anyhow!("Private key not configured"))?
+            .parse()?;
+        let client = SignerMiddleware::new(provider, wallet.with_chain_id(84532u64)); // Base Sepolia
+        let client = Arc::new(client);
+        
+        // Create contract instance
+        let contract_address: Address = address.parse()?;
+        let contract = PipeEscrowContract::new(contract_address, client);
+        
+        Ok(Self {
+            contract,
             state: Arc::new(Mutex::new(EscrowState {
                 deposited: 0.0,
                 consumed: 0.0,
                 rate_per_unit: 0.0,
                 is_open: false,
             })),
-        }
+        })
     }
 
     /// Open the pipe with a deposit
@@ -37,12 +75,22 @@ impl PipeEscrow {
             anyhow::bail!("Pipe is already open");
         }
 
-        // TODO: Call smart contract to open pipe
+        // Convert deposit from ETH to wei
+        let deposit_wei = U256::from((deposit * 1e18) as u64);
+        let rate_wei = U256::from((rate_per_unit * 1e18) as u64);
+        
+        // Call smart contract to open pipe
+        let tx = self.contract.open(rate_wei).value(deposit_wei);
+        let pending = tx.send().await.context("Failed to send open transaction")?;
+        let _receipt = pending.await?.context("Open transaction failed")?;
+        
+        // Update local state
         state.deposited = deposit;
         state.consumed = 0.0;
         state.rate_per_unit = rate_per_unit;
         state.is_open = true;
 
+        eprintln!("✅ Pipe opened with deposit: {} ETH, rate: {} ETH/unit", deposit, rate_per_unit);
         Ok(())
     }
 
@@ -60,8 +108,16 @@ impl PipeEscrow {
             anyhow::bail!("Insufficient funds in escrow");
         }
 
-        // TODO: Call smart contract to deduct
+        // Call smart contract to deduct
+        let tx = self.contract.deduct(U256::from(units));
+        let pending = tx.send().await.context("Failed to send deduct transaction")?;
+        let _receipt = pending.await?.context("Deduct transaction failed")?;
+        
+        // Update local state
         state.consumed += cost;
+
+        eprintln!("💰 Deducted {} units (cost: {} ETH, total consumed: {} ETH)", 
+                  units, cost, state.consumed);
 
         Ok(())
     }
@@ -74,7 +130,15 @@ impl PipeEscrow {
             anyhow::bail!("Pipe is not open");
         }
 
-        // TODO: Call smart contract to close and settle
+        // Call smart contract to close and settle
+        let tx = self.contract.close();
+        let pending = tx.send().await.context("Failed to send close transaction")?;
+        let _receipt = pending.await?.context("Close transaction failed")?;
+        
+        eprintln!("🏁 Pipe closed. Consumed: {} ETH, Refunded: {} ETH", 
+                  state.consumed, state.deposited - state.consumed);
+        
+        // Reset local state
         state.is_open = false;
         state.deposited = 0.0;
         state.consumed = 0.0;
@@ -82,13 +146,18 @@ impl PipeEscrow {
         Ok(())
     }
 
-    pub fn address(&self) -> &str {
-        &self.address
+    pub fn address(&self) -> Address {
+        self.contract.address()
     }
 
-    pub async fn balance(&self) -> f64 {
-        let state = self.state.lock().await;
-        state.deposited - state.consumed
+    pub async fn balance(&self) -> Result<f64> {
+        // Get balance from smart contract
+        let balance_wei = self.contract.balance().call().await
+            .context("Failed to get balance from contract")?;
+        
+        // Convert from wei to ETH
+        let balance_eth = balance_wei.as_u64() as f64 / 1e18;
+        Ok(balance_eth)
     }
 }
 

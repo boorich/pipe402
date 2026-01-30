@@ -45,7 +45,9 @@ pub async fn run_pipe(
     }
 
     // Initialize escrow interface
-    let mut escrow = PipeEscrow::new(contract_address.clone());
+    let mut escrow = PipeEscrow::new(contract_address.clone())
+        .await
+        .context("Failed to create escrow interface")?;
     escrow
         .open(deposit, rate)
         .await
