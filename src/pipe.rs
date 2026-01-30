@@ -62,6 +62,10 @@ pub async fn run_pipe(
     // Build request URL
     let request_url = build_request_url(&url, prompt.as_deref())?;
 
+    if verbose {
+        eprintln!("{} Request URL: {}", "🔍".bold(), request_url);
+    }
+
     // Stream data
     let client = reqwest::Client::new();
     let mut response = client
@@ -69,6 +73,10 @@ pub async fn run_pipe(
         .send()
         .await
         .context("Failed to connect to provider")?;
+
+    if verbose {
+        eprintln!("{} Response status: {}", "🔍".bold(), response.status());
+    }
 
     // Check for payment required (402) response first
     if response.status() == 402 {
