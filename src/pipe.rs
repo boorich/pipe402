@@ -207,3 +207,5 @@ fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
     Ok(request_url)
 }
 
+
+

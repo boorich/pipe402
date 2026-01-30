@@ -183,3 +183,4 @@ pipe402 stream localhost:8402/requests --deposit 0.10
 **License:** MIT  
 **Network:** Base Sepolia (testnet)  
 **Status:** Working prototype - real micropayments flowing through smart contracts
+

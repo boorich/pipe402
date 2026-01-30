@@ -1,0 +1,186 @@
+.\" Manpage for pipe402
+.\" Contact boorich@github.com for corrections or improvements.
+.TH PIPE402 1 "October 2025" "pipe402 1.0" "User Commands"
+.SH NAME
+pipe402 \- create payment pipe for metered data streaming
+.SH SYNOPSIS
+.B pipe402
+.I command
+[\fIoptions\fR]
+.br
+.B pipe402 stream
+.I url
+.B \-\-deposit
+.I amount
+[\fIoptions\fR]
+.br
+.B pipe402 setup
+.br
+.B pipe402 config
+[\fB\-s\fR]
+.br
+.B pipe402 fund
+.I amount
+.br
+.B pipe402 balance
+.br
+.B pipe402 history
+.SH DESCRIPTION
+The
+.B pipe402
+utility creates a payment pipe (an object that allows unidirectional money flow) and allocates funds for real-time consumption. Money flows into an escrow buffer and is drained by the consuming process as data is delivered.
+
+Data streamed from
+.I url
+appears on stdout while funds are automatically deducted from the escrow based on consumption. This allows micropayments for streamed services: the consumer's deposit flows into escrow; the provider's service drains funds as it delivers value. The pipe persists until the stream ends or funds are exhausted.
+
+A pipe whose deposit has been exhausted is considered empty. Attempting to consume from an empty pipe causes the stream to terminate with insufficient funds. Closing a pipe returns any remaining funds to the consumer.
+
+The generation of payment flows can be configured using provider-defined x402 headers for custom consumption units.
+.SH COMMANDS
+.TP
+.B stream \fIurl\fR \-\-deposit \fIamount\fR
+Create a payment pipe to
+.I url
+with the specified deposit
+.I amount
+in USD. Stream data to stdout while automatically deducting micropayments.
+.TP
+.B setup
+Interactive setup wizard to create wallet, configure network, and fund account.
+.TP
+.B config [\-s]
+Show current configuration. Use
+.B \-s
+for short format.
+.TP
+.B fund \fIamount\fR
+Add funds to wallet from external source.
+.TP
+.B balance
+Check current wallet balance.
+.TP
+.B history
+Show payment history and pipe usage.
+.SH OPTIONS
+.TP
+.B \-\-deposit \fIamount\fR
+Specify deposit amount in USD for the payment pipe.
+.TP
+.B \-\-verbose, \-v
+Enable verbose output showing payment flow details.
+.TP
+.B \-\-rate \fIrate\fR
+Override default rate (default: 0.00001 USD per byte).
+.TP
+.B \-\-prompt \fItext\fR
+Send prompt text as query parameter to the provider.
+.TP
+.B \-\-help, \-h
+Display help information.
+.SH ENVIRONMENT
+.TP
+.B PIPE402_PRIVATE_KEY
+Private key for wallet transactions. Required for payments.
+.TP
+.B PIPE402_FACTORY
+Contract address for pipe factory. Defaults to Base Sepolia testnet factory.
+.TP
+.B PIPE402_NETWORK
+Target blockchain network (default: base-sepolia).
+.TP
+.B PIPE402_RPC_URL
+RPC endpoint URL (default: https://sepolia.base.org).
+.SH EXAMPLES
+.TP
+Stream data with micropayments:
+.B pipe402 stream https://api.example.com/data \-\-deposit 0.01
+.TP
+Stream with custom prompt:
+.B pipe402 stream api.anthropic.com/claude \-\-deposit 0.50 \-\-prompt "Explain quantum computing"
+.TP
+Stream with verbose payment tracking:
+.B pipe402 stream localhost:8402/tokens \-\-deposit 0.10 \-v
+.TP
+Setup new wallet:
+.B pipe402 setup
+.TP
+Check wallet balance:
+.B pipe402 balance
+.SH X402 PROTOCOL
+.B pipe402
+extends the x402 protocol for metered payments. Providers can specify custom consumption units using HTTP headers:
+.TP
+.B x402-unit-type
+Unit of consumption (tokens, seconds, requests, frames, bytes, or custom).
+.TP
+.B x402-unit-price
+Price per unit in USD.
+.TP
+.B x402-units-consumed
+Number of units consumed in current response.
+.TP
+.B x402-provider-info
+Optional provider information string.
+.SH RETURN VALUES
+On successful stream completion, zero is returned. Otherwise, a non-zero exit status indicates the error type.
+.SH ERRORS
+The
+.B pipe402
+command will fail if:
+.TP
+.B Insufficient funds in escrow
+The deposit has been exhausted during streaming.
+.TP
+.B Failed to connect to provider
+Network error or invalid URL.
+.TP
+.B Contract call reverted
+Blockchain transaction failed (insufficient gas, invalid contract).
+.TP
+.B Invalid URL format
+Malformed provider URL.
+.TP
+.B Private key not configured
+PIPE402_PRIVATE_KEY environment variable not set.
+.SH FILES
+.TP
+.I ~/.config/pipe402/config.toml
+User configuration file containing network settings and preferences.
+.TP
+.I ~/.config/pipe402/history.json
+Payment history and pipe usage logs.
+.SH SECURITY
+.B pipe402
+handles private keys and blockchain transactions. Ensure your
+.B PIPE402_PRIVATE_KEY
+is kept secure and never shared. Use testnet for development and small amounts for production testing.
+
+Private keys are never transmitted over the network. All payments are secured by smart contracts on the blockchain.
+.SH COMPATIBILITY
+.B pipe402
+follows UNIX pipe conventions: data flows to stdout, errors to stderr, and exit codes indicate success/failure. It can be chained with other UNIX utilities:
+
+.B pipe402 stream api.com/data \-\-deposit 0.01 | jq '.'
+
+The payment pipe concept extends the traditional UNIX pipe with economic flow, enabling new patterns for metered services and micropayments.
+.SH SEE ALSO
+.BR curl (1),
+.BR jq (1),
+.BR pipe (2),
+.BR cast (1)
+.SH STANDARDS
+.B pipe402
+implements the x402 protocol for HTTP-based micropayments and uses ERC-1167 minimal proxies for efficient contract deployment.
+.SH HISTORY
+A
+.B pipe402
+command first appeared in October 2025 as an implementation of "pipes for money" - extending the UNIX pipe concept to economic flows.
+.SH AUTHORS
+.B pipe402
+was created by boorich. The concept extends Dennis Ritchie's original pipe(2) system call to enable micropayments for streamed data.
+.SH BUGS
+Report bugs at https://github.com/boorich/pipe402/issues
+
+The current implementation uses testnet contracts. Production deployment requires mainnet contract addresses and sufficient gas fees.
+

@@ -58,3 +58,5 @@ echo "  3. Create a pipe: pipe402 pipe <url> --deposit 0.50"
 echo ""
 echo "Run ./examples/demo.sh for a quick demo"
 
+
+

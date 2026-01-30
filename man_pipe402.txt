@@ -1,0 +1,192 @@
+PIPE402(1)			 User Commands			    PIPE402(1)
+
+NAME
+       pipe402 - create payment pipe for metered data streaming
+
+SYNOPSIS
+       pipe402 command [options]
+       pipe402 stream url --deposit amount [options]
+       pipe402 setup
+       pipe402 config [-s]
+       pipe402 fund amount
+       pipe402 balance
+       pipe402 history
+
+DESCRIPTION
+       The pipe402 utility creates a payment pipe (an object that allows
+       unidirectional money flow) and allocates funds for real-time
+       consumption. Money flows into an escrow buffer and is drained by the
+       consuming process as data is delivered.
+
+       Data streamed from url appears on stdout while funds are automatically
+       deducted from the escrow based on consumption. This allows
+       micropayments for streamed services: the consumer's deposit flows into
+       escrow; the provider's service drains funds as it delivers value. The
+       pipe persists until the stream ends or funds are exhausted.
+
+       A pipe whose deposit has been exhausted is considered empty. Attempting
+       to consume from an empty pipe causes the stream to terminate with
+       insufficient funds. Closing a pipe returns any remaining funds to the
+       consumer.
+
+       The generation of payment flows can be configured using provider-
+       defined x402 headers for custom consumption units.
+
+COMMANDS
+       stream url --deposit amount
+	      Create a payment pipe to url with the specified deposit amount
+	      in USD. Stream data to stdout while automatically deducting
+	      micropayments.
+
+       setup  Interactive setup wizard to create wallet, configure network,
+	      and fund account.
+
+       config [-s]
+	      Show current configuration. Use -s for short format.
+
+       fund amount
+	      Add funds to wallet from external source.
+
+       balance
+	      Check current wallet balance.
+
+       history
+	      Show payment history and pipe usage.
+
+OPTIONS
+       --deposit amount
+	      Specify deposit amount in USD for the payment pipe.
+
+       --verbose, -v
+	      Enable verbose output showing payment flow details.
+
+       --rate rate
+	      Override default rate (default: 0.00001 USD per byte).
+
+       --prompt text
+	      Send prompt text as query parameter to the provider.
+
+       --help, -h
+	      Display help information.
+
+ENVIRONMENT
+       PIPE402_PRIVATE_KEY
+	      Private key for wallet transactions. Required for payments.
+
+       PIPE402_FACTORY
+	      Contract address for pipe factory. Defaults to Base Sepolia
+	      testnet factory.
+
+       PIPE402_NETWORK
+	      Target blockchain network (default: base-sepolia).
+
+       PIPE402_RPC_URL
+	      RPC endpoint URL (default: https://sepolia.base.org).
+
+EXAMPLES
+       Stream data with micropayments:
+	      pipe402 stream https://api.example.com/data --deposit 0.01
+
+       Stream with custom prompt:
+	      pipe402 stream api.anthropic.com/claude --deposit 0.50 --prompt
+	      Explain quantum computing
+
+       Stream with verbose payment tracking:
+	      pipe402 stream localhost:8402/tokens --deposit 0.10 -v
+
+       Setup new wallet:
+	      pipe402 setup
+
+       Check wallet balance:
+	      pipe402 balance
+
+X402 PROTOCOL
+       pipe402 extends the x402 protocol for metered payments. Providers can
+       specify custom consumption units using HTTP headers:
+
+       x402-unit-type
+	      Unit of consumption (tokens, seconds, requests, frames, bytes,
+	      or custom).
+
+       x402-unit-price
+	      Price per unit in USD.
+
+       x402-units-consumed
+	      Number of units consumed in current response.
+
+       x402-provider-info
+	      Optional provider information string.
+
+RETURN VALUES
+       On successful stream completion, zero is returned. Otherwise, a non-
+       zero exit status indicates the error type.
+
+ERRORS
+       The pipe402 command will fail if:
+
+       Insufficient funds in escrow
+	      The deposit has been exhausted during streaming.
+
+       Failed to connect to provider
+	      Network error or invalid URL.
+
+       Contract call reverted
+	      Blockchain transaction failed (insufficient gas, invalid
+	      contract).
+
+       Invalid URL format
+	      Malformed provider URL.
+
+       Private key not configured
+	      PIPE402_PRIVATE_KEY environment variable not set.
+
+FILES
+       ~/.config/pipe402/config.toml
+	      User configuration file containing network settings and
+	      preferences.
+
+       ~/.config/pipe402/history.json
+	      Payment history and pipe usage logs.
+
+SECURITY
+       pipe402 handles private keys and blockchain transactions. Ensure your
+       PIPE402_PRIVATE_KEY is kept secure and never shared. Use testnet for
+       development and small amounts for production testing.
+
+       Private keys are never transmitted over the network. All payments are
+       secured by smart contracts on the blockchain.
+
+COMPATIBILITY
+       pipe402 follows UNIX pipe conventions: data flows to stdout, errors to
+       stderr, and exit codes indicate success/failure. It can be chained with
+       other UNIX utilities:
+
+       pipe402 stream api.com/data --deposit 0.01 | jq '.'
+
+       The payment pipe concept extends the traditional UNIX pipe with
+       economic flow, enabling new patterns for metered services and
+       micropayments.
+
+SEE ALSO
+       curl(1), jq(1), pipe(2), cast(1)
+
+STANDARDS
+       pipe402 implements the x402 protocol for HTTP-based micropayments and
+       uses ERC-1167 minimal proxies for efficient contract deployment.
+
+HISTORY
+       A pipe402 command first appeared in October 2025 as an implementation
+       of "pipes for money" - extending the UNIX pipe concept to economic
+       flows.
+
+AUTHORS
+       pipe402 was created by boorich. The concept extends Dennis Ritchie's
+       original pipe(2) system call to enable micropayments for streamed data.
+
+BUGS
+       Report bugs at https://github.com/boorich/pipe402/issues
+
+       The current implementation uses testnet contracts. Production
+       deployment requires mainnet contract addresses and sufficient gas fees.
+
+pipe402 1.0			 October 2025			    PIPE402(1)
