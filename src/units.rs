@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -215,6 +215,159 @@ impl ConsumptionTracker {
     }
 }
 
+// ============================================================================
+// x402 v2 Protocol Types
+// ============================================================================
+
+/// x402 v2 Resource Information
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResourceInfoV2 {
+    pub url: String,
+    pub description: Option<String>,
+    #[serde(rename = "mimeType")]
+    pub mime_type: Option<String>,
+}
+
+/// x402 v2 Payment Requirements
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaymentRequirementsV2 {
+    pub scheme: String,
+    pub network: String,
+    pub amount: String,
+    pub asset: String,
+    #[serde(rename = "payTo")]
+    pub pay_to: String,
+    #[serde(rename = "maxTimeoutSeconds")]
+    pub max_timeout_seconds: u64,
+    pub extra: Option<serde_json::Value>,
+}
+
+/// x402 v2 Payment Required Response
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaymentRequiredV2 {
+    #[serde(rename = "x402Version")]
+    pub x402_version: u8,
+    pub error: Option<String>,
+    pub resource: ResourceInfoV2,
+    pub accepts: Vec<PaymentRequirementsV2>,
+    pub extensions: Option<serde_json::Value>,
+}
+
+/// x402 v2 Payment Payload
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaymentPayloadV2 {
+    #[serde(rename = "x402Version")]
+    pub x402_version: u8,
+    pub resource: Option<ResourceInfoV2>,
+    pub accepted: PaymentRequirementsV2,
+    pub payload: serde_json::Value,
+    pub extensions: Option<serde_json::Value>,
+}
+
+/// x402 v2 Settlement Response
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettlementResponseV2 {
+    pub success: bool,
+    #[serde(rename = "errorReason")]
+    pub error_reason: Option<String>,
+    pub payer: Option<String>,
+    pub transaction: String,
+    pub network: String,
+    pub extensions: Option<serde_json::Value>,
+}
+
+/// Parse x402 v2 PaymentRequired from base64 header
+pub fn parse_payment_required_v2(header: &str) -> Result<PaymentRequiredV2> {
+    use base64::{Engine as _, engine::general_purpose};
+    let decoded = general_purpose::STANDARD.decode(header)
+        .map_err(|e| anyhow!("Failed to decode base64 header: {}", e))?;
+    let payment_required: PaymentRequiredV2 = serde_json::from_slice(&decoded)
+        .map_err(|e| anyhow!("Failed to parse PaymentRequired JSON: {}", e))?;
+    
+    // Validate version
+    if payment_required.x402_version != 2 {
+        return Err(anyhow!("Unsupported x402 version: {}, expected 2", payment_required.x402_version));
+    }
+    
+    Ok(payment_required)
+}
+
+/// Encode x402 v2 PaymentPayload to base64 string
+pub fn encode_payment_payload_v2(payload: &PaymentPayloadV2) -> Result<String> {
+    use base64::{Engine as _, engine::general_purpose};
+    let json = serde_json::to_string(payload)
+        .map_err(|e| anyhow!("Failed to serialize PaymentPayload: {}", e))?;
+    Ok(general_purpose::STANDARD.encode(json.as_bytes()))
+}
+
+/// Parse x402 v2 SettlementResponse from base64 header
+pub fn parse_settlement_response_v2(header: &str) -> Result<SettlementResponseV2> {
+    use base64::{Engine as _, engine::general_purpose};
+    let decoded = general_purpose::STANDARD.decode(header)
+        .map_err(|e| anyhow!("Failed to decode base64 header: {}", e))?;
+    let settlement_response: SettlementResponseV2 = serde_json::from_slice(&decoded)
+        .map_err(|e| anyhow!("Failed to parse SettlementResponse JSON: {}", e))?;
+    Ok(settlement_response)
+}
+
+/// Enum to handle both v1 and v2 payment information
+#[derive(Debug)]
+pub enum PaymentInfo {
+    V1(X402Headers),
+    V2(PaymentRequiredV2),
+}
+
+impl PaymentInfo {
+    /// Check if this payment info has pricing information
+    pub fn has_pricing_info(&self) -> bool {
+        match self {
+            PaymentInfo::V1(headers) => headers.has_pricing_info(),
+            PaymentInfo::V2(req) => !req.accepts.is_empty(),
+        }
+    }
+    
+    /// Get the unit type for display purposes
+    pub fn unit_type_display(&self) -> String {
+        match self {
+            PaymentInfo::V1(headers) => {
+                headers.unit_type.as_ref()
+                    .map(|t| t.to_string())
+                    .unwrap_or_else(|| "bytes".to_string())
+            }
+            PaymentInfo::V2(_) => "units".to_string(), // v2 uses generic units
+        }
+    }
+    
+    /// Get the price for display purposes
+    pub fn price_display(&self) -> Option<String> {
+        match self {
+            PaymentInfo::V1(headers) => {
+                headers.unit_price.map(|p| format!("${:.5}", p))
+            }
+            PaymentInfo::V2(req) => {
+                req.accepts.first().map(|r| format!("{} {}", r.amount, r.asset))
+            }
+        }
+    }
+}
+
+impl ConsumptionTracker {
+    /// Create new tracker from x402 v2 payment requirements
+    pub fn from_v2_requirements(req: &PaymentRequiredV2, fallback_price: f64) -> Self {
+        if let Some(_first_req) = req.accepts.first() {
+            // For v2, we use a generic "units" type since the pricing is handled by the protocol
+            // The actual unit semantics are defined by the provider
+            Self {
+                unit: ConsumptionUnit::new(UnitType::Custom("units".to_string()), fallback_price),
+                provider_pricing: true,
+            }
+        } else {
+            // Fallback to byte-based pricing
+            Self::new_bytes(fallback_price)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +403,77 @@ mod tests {
         
         assert_eq!(cost, 0.01);
         assert_eq!(tracker.unit.units_consumed(), 1000);
+    }
+
+    #[test]
+    fn test_v2_payment_required_parsing() {
+        let payment_required = PaymentRequiredV2 {
+            x402_version: 2,
+            error: Some("PAYMENT-SIGNATURE header is required".to_string()),
+            resource: ResourceInfoV2 {
+                url: "https://api.example.com/data".to_string(),
+                description: Some("Test data".to_string()),
+                mime_type: Some("application/json".to_string()),
+            },
+            accepts: vec![PaymentRequirementsV2 {
+                scheme: "exact".to_string(),
+                network: "eip155:84532".to_string(),
+                amount: "1000".to_string(),
+                asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e".to_string(),
+                pay_to: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C".to_string(),
+                max_timeout_seconds: 60,
+                extra: None,
+            }],
+            extensions: None,
+        };
+
+        // Test encoding and decoding
+        let json = serde_json::to_string(&payment_required).unwrap();
+        use base64::{Engine as _, engine::general_purpose};
+        let encoded = general_purpose::STANDARD.encode(json.as_bytes());
+        let decoded = parse_payment_required_v2(&encoded).unwrap();
+
+        assert_eq!(decoded.x402_version, 2);
+        assert_eq!(decoded.accepts.len(), 1);
+        assert_eq!(decoded.accepts[0].scheme, "exact");
+        assert_eq!(decoded.accepts[0].network, "eip155:84532");
+    }
+
+    #[test]
+    fn test_payment_info_enum() {
+        // Test v1 info
+        let headers = X402Headers {
+            unit_type: Some(UnitType::Tokens),
+            unit_price: Some(0.01),
+            units_consumed: None,
+            provider_info: None,
+        };
+        let info_v1 = PaymentInfo::V1(headers);
+        assert!(info_v1.has_pricing_info());
+        assert_eq!(info_v1.unit_type_display(), "tokens");
+
+        // Test v2 info
+        let payment_required = PaymentRequiredV2 {
+            x402_version: 2,
+            error: None,
+            resource: ResourceInfoV2 {
+                url: "https://test.com".to_string(),
+                description: None,
+                mime_type: None,
+            },
+            accepts: vec![PaymentRequirementsV2 {
+                scheme: "exact".to_string(),
+                network: "eip155:84532".to_string(),
+                amount: "1000".to_string(),
+                asset: "USDC".to_string(),
+                pay_to: "0x123".to_string(),
+                max_timeout_seconds: 60,
+                extra: None,
+            }],
+            extensions: None,
+        };
+        let info_v2 = PaymentInfo::V2(payment_required);
+        assert!(info_v2.has_pricing_info());
+        assert_eq!(info_v2.unit_type_display(), "units");
     }
 }
