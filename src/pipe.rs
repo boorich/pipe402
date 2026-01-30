@@ -72,12 +72,22 @@ pub async fn run_pipe(
 
     // Check for payment required (402) response first
     if response.status() == 402 {
+        if verbose {
+            eprintln!("{} Received 402 Payment Required", "🔍".bold());
+        }
         // Check for x402 v2 payment required header
         if let Some(payment_required_header) = response.headers().get("PAYMENT-REQUIRED") {
+            if verbose {
+                eprintln!("{} Found PAYMENT-REQUIRED header", "🔍".bold());
+            }
             if let Ok(header_str) = payment_required_header.to_str() {
+                if verbose {
+                    eprintln!("{} Header content: {}", "🔍".bold(), &header_str[..50.min(header_str.len())]);
+                }
                 match parse_payment_required_v2(header_str) {
                     Ok(payment_required) => {
                         if verbose {
+                            eprintln!("{} Successfully parsed v2 payment requirements", "✅".bold());
                             eprintln!(
                                 "{} {}",
                                 "💳".yellow().bold(),
@@ -101,15 +111,24 @@ pub async fn run_pipe(
                         
                         // Continue with the response from the payment request
                     }
-                    Err(_) => {
+                    Err(e) => {
+                        if verbose {
+                            eprintln!("{} Failed to parse v2 payment requirements: {}", "❌".bold(), e);
+                        }
                         // Not valid v2 format, continue with normal processing
                         anyhow::bail!("Provider returned error: {}", response.status());
                     }
                 }
             } else {
+                if verbose {
+                    eprintln!("{} Failed to convert PAYMENT-REQUIRED header to string", "❌".bold());
+                }
                 anyhow::bail!("Provider returned error: {}", response.status());
             }
         } else {
+            if verbose {
+                eprintln!("{} No PAYMENT-REQUIRED header found", "❌".bold());
+            }
             anyhow::bail!("Provider returned error: {}", response.status());
         }
     }
