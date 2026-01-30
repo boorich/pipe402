@@ -2,26 +2,25 @@ use anyhow::Result;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-/// Client-side validator for pipe consumption tracking
-/// This provides immediate feedback and prevents wasteful blockchain calls
-pub struct LocalValidator {
+/// Interface to deployed PipeEscrow smart contract
+pub struct PipeEscrow {
     address: String,
-    state: Arc<Mutex<ValidatorState>>,
+    state: Arc<Mutex<EscrowState>>,
 }
 
 #[derive(Debug, Clone)]
-struct ValidatorState {
+struct EscrowState {
     deposited: f64,
     consumed: f64,
     rate_per_unit: f64,
     is_open: bool,
 }
 
-impl LocalValidator {
+impl PipeEscrow {
     pub fn new(address: String) -> Self {
         Self {
             address,
-            state: Arc::new(Mutex::new(ValidatorState {
+            state: Arc::new(Mutex::new(EscrowState {
                 deposited: 0.0,
                 consumed: 0.0,
                 rate_per_unit: 0.0,
@@ -30,7 +29,7 @@ impl LocalValidator {
         }
     }
 
-    /// Initialize local tracking for a new pipe session
+    /// Open the pipe with a deposit
     pub async fn open(&mut self, deposit: f64, rate_per_unit: f64) -> Result<()> {
         let mut state = self.state.lock().await;
 
@@ -38,7 +37,7 @@ impl LocalValidator {
             anyhow::bail!("Pipe is already open");
         }
 
-        // Initialize local state for client-side validation
+        // TODO: Call smart contract to open pipe
         state.deposited = deposit;
         state.consumed = 0.0;
         state.rate_per_unit = rate_per_unit;
@@ -47,7 +46,7 @@ impl LocalValidator {
         Ok(())
     }
 
-    /// Validate and track consumption locally (prevents failed blockchain calls)
+    /// Deduct cost for consumed units
     pub async fn deduct(&self, units: u64) -> Result<()> {
         let mut state = self.state.lock().await;
 
@@ -58,16 +57,16 @@ impl LocalValidator {
         let cost = units as f64 * state.rate_per_unit;
 
         if state.deposited < state.consumed + cost {
-            anyhow::bail!("Insufficient funds in local validator (would fail on blockchain)");
+            anyhow::bail!("Insufficient funds in escrow");
         }
 
-        // Update local consumption tracking
+        // TODO: Call smart contract to deduct
         state.consumed += cost;
 
         Ok(())
     }
 
-    /// Reset local state (actual settlement happens on blockchain)
+    /// Close the pipe and settle
     pub async fn close(&self) -> Result<()> {
         let mut state = self.state.lock().await;
 
@@ -75,7 +74,7 @@ impl LocalValidator {
             anyhow::bail!("Pipe is not open");
         }
 
-        // Reset local state - the real settlement happens via smart contract
+        // TODO: Call smart contract to close and settle
         state.is_open = false;
         state.deposited = 0.0;
         state.consumed = 0.0;
@@ -93,8 +92,8 @@ impl LocalValidator {
     }
 }
 
-// Note: Real blockchain interaction happens in registry.rs
-// This module only provides client-side validation and tracking
+// TODO: Implement real blockchain interaction
+// This will use ethers-rs to interact with deployed contracts
 
 
 

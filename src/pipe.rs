@@ -4,7 +4,7 @@ use futures::StreamExt;
 use std::io::{self, Write};
 use tokio::io::AsyncWriteExt;
 
-use crate::local_validator::LocalValidator;
+use crate::escrow::PipeEscrow;
 use crate::registry::PipeRegistry;
 use crate::units::{ConsumptionTracker, X402Headers, PaymentInfo, parse_payment_required_v2, PaymentPayloadV2, encode_payment_payload_v2};
 
@@ -44,12 +44,12 @@ pub async fn run_pipe(
         );
     }
 
-    // Initialize local validator for client-side tracking
-    let mut validator = LocalValidator::new(contract_address.clone());
-    validator
+    // Initialize escrow interface
+    let mut escrow = PipeEscrow::new(contract_address.clone());
+    escrow
         .open(deposit, rate)
         .await
-        .context("Failed to initialize local validator")?;
+        .context("Failed to open pipe")?;
 
     if verbose {
         eprintln!(
@@ -199,12 +199,12 @@ pub async fn run_pipe(
             }
         };
         
-        // Validate consumption locally (prevents failed blockchain calls)
-        let units_for_validation = (chunk_cost / rate) as u64;
-        validator
-            .deduct(units_for_validation)
+        // Deduct from escrow
+        let units_for_escrow = (chunk_cost / rate) as u64;
+        escrow
+            .deduct(units_for_escrow)
             .await
-            .context("Failed local validation")?;
+            .context("Failed to deduct from escrow")?;
 
         // Write to stdout
         stdout
@@ -246,7 +246,7 @@ pub async fn run_pipe(
     let final_spent = consumption_tracker.unit.total_cost();
     let refund = deposit - final_spent;
 
-    validator.close().await.context("Failed to close local validator")?;
+    escrow.close().await.context("Failed to close pipe")?;
 
     if verbose {
         eprintln!(

@@ -1,6 +1,6 @@
 mod cli;
 mod config;
-mod local_validator;
+mod escrow;
 mod pipe;
 mod registry;
 mod units;
