@@ -95,6 +95,25 @@ pub enum Commands {
 
     /// Show transaction history
     History,
+
+    /// Run as provider daemon
+    Daemon {
+        /// Port to listen on
+        #[arg(short, long, default_value = "8402")]
+        port: u16,
+
+        /// Rate per unit (default: 0.01 ETH per unit)
+        #[arg(short, long, default_value = "0.01")]
+        rate: f64,
+
+        /// Provider private key (overrides PIPE402_PROVIDER_PRIVATE_KEY)
+        #[arg(long)]
+        provider_key: Option<String>,
+
+        /// Show verbose output
+        #[arg(short, long)]
+        verbose: bool,
+    },
 }
 
 

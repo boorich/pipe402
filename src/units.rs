@@ -300,6 +300,14 @@ pub fn encode_payment_payload_v2(payload: &PaymentPayloadV2) -> Result<String> {
     Ok(general_purpose::STANDARD.encode(json.as_bytes()))
 }
 
+/// Encode x402 v2 PaymentRequired to base64 string
+pub fn encode_payment_required_v2(payment_required: &PaymentRequiredV2) -> Result<String> {
+    use base64::{Engine as _, engine::general_purpose};
+    let json = serde_json::to_string(payment_required)
+        .map_err(|e| anyhow!("Failed to serialize PaymentRequired: {}", e))?;
+    Ok(general_purpose::STANDARD.encode(json.as_bytes()))
+}
+
 /// Parse x402 v2 SettlementResponse from base64 header
 pub fn parse_settlement_response_v2(header: &str) -> Result<SettlementResponseV2> {
     use base64::{Engine as _, engine::general_purpose};

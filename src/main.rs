@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod daemon;
 mod escrow;
 mod pipe;
 mod registry;
@@ -58,9 +59,41 @@ async fn main() -> Result<()> {
         Commands::History => {
             show_history().await?;
         }
+        Commands::Daemon {
+            port,
+            rate,
+            provider_key,
+            verbose,
+        } => {
+            run_daemon(port, rate, provider_key, verbose).await?;
+        }
     }
 
     Ok(())
+}
+
+/// Run daemon mode
+async fn run_daemon(port: u16, rate: f64, provider_key: Option<String>, verbose: bool) -> Result<()> {
+    let config = config::Config::load().await?;
+    
+    // Get provider private key (CLI arg overrides config/env)
+    let provider_private_key = config.get_provider_private_key(provider_key)?;
+    
+    let daemon_config = daemon::DaemonConfig {
+        port,
+        rate,
+        provider_key: provider_private_key,
+        verbose,
+    };
+
+    if verbose {
+        println!("{}", "🚀 Starting pipe402 daemon...".bold().green());
+        println!("   Port: {}", port);
+        println!("   Rate: {} ETH per unit", rate);
+        println!("   Network: {}", config.network);
+    }
+
+    daemon::run_daemon(daemon_config).await
 }
 
 /// Setup wizard for new users

@@ -26,6 +26,7 @@ abigen!(
 );
 
 /// Interface to deployed PipeEscrow smart contract
+#[derive(Debug)]
 pub struct PipeEscrow {
     contract: PipeEscrowContract<SignerMiddleware<Provider<Http>, LocalWallet>>,
     state: Arc<Mutex<EscrowState>>,
@@ -39,16 +40,32 @@ struct EscrowState {
     is_open: bool,
 }
 
+/// Contract state from blockchain (for providers)
+#[derive(Debug, Clone)]
+pub struct ContractState {
+    pub deposited: f64,
+    pub consumed: f64,
+    pub rate_per_unit: f64,
+    pub is_open: bool,
+}
+
 impl PipeEscrow {
+    /// Create new escrow interface using default consumer private key
     pub async fn new(address: String) -> Result<Self> {
+        let config = crate::config::Config::load().await?;
+        let private_key = config.private_key
+            .ok_or_else(|| anyhow::anyhow!("Private key not configured"))?;
+        Self::new_with_key(address, private_key).await
+    }
+
+    /// Create new escrow interface using specific private key (for providers)
+    pub async fn new_with_key(address: String, private_key: String) -> Result<Self> {
         let config = crate::config::Config::load().await?;
         
         // Set up blockchain client
         let rpc_url = config.get_rpc_url()?;
         let provider = Provider::<Http>::try_from(&rpc_url)?;
-        let wallet: LocalWallet = config.private_key
-            .ok_or_else(|| anyhow::anyhow!("Private key not configured"))?
-            .parse()?;
+        let wallet: LocalWallet = private_key.parse()?;
         let client = SignerMiddleware::new(provider, wallet.with_chain_id(84532u64)); // Base Sepolia
         let client = Arc::new(client);
         
@@ -65,6 +82,11 @@ impl PipeEscrow {
                 is_open: false,
             })),
         })
+    }
+
+    /// Create escrow interface for provider using provider private key
+    pub async fn new_for_provider(address: String, provider_key: String) -> Result<Self> {
+        Self::new_with_key(address, provider_key).await
     }
 
     /// Open the pipe with a deposit
@@ -94,7 +116,7 @@ impl PipeEscrow {
         Ok(())
     }
 
-    /// Deduct cost for consumed units
+    /// Deduct cost for consumed units (consumer-side with local state tracking)
     pub async fn deduct(&self, units: u64) -> Result<()> {
         let mut state = self.state.lock().await;
 
@@ -120,6 +142,45 @@ impl PipeEscrow {
                   units, cost, state.consumed);
 
         Ok(())
+    }
+
+    /// Deduct units directly (provider-side, no local state needed)
+    pub async fn deduct_as_provider(&self, units: u64) -> Result<()> {
+        // Call smart contract to deduct (provider perspective)
+        let tx = self.contract.deduct(U256::from(units));
+        let pending = tx.send().await.context("Failed to send deduct transaction")?;
+        let receipt = pending.await?.context("Deduct transaction failed")?;
+        
+        eprintln!("💰 Provider deducted {} units (tx: {})", 
+                  units, receipt.transaction_hash);
+
+        Ok(())
+    }
+
+    /// Check if the contract can deduct the specified units (provider utility)
+    pub async fn can_deduct(&self, units: u64) -> Result<bool> {
+        let can_deduct = self.contract.can_deduct(U256::from(units)).call().await
+            .context("Failed to check deduct capability")?;
+        Ok(can_deduct)
+    }
+
+    /// Get contract state from blockchain (provider utility)
+    pub async fn get_contract_state(&self) -> Result<ContractState> {
+        let deposited = self.contract.deposited().call().await
+            .context("Failed to get deposited amount")?;
+        let consumed = self.contract.consumed().call().await
+            .context("Failed to get consumed amount")?;
+        let rate_per_unit = self.contract.rate_per_unit().call().await
+            .context("Failed to get rate per unit")?;
+        let is_open = self.contract.is_open().call().await
+            .context("Failed to get open status")?;
+
+        Ok(ContractState {
+            deposited: deposited.as_u64() as f64 / 1e18,
+            consumed: consumed.as_u64() as f64 / 1e18,
+            rate_per_unit: rate_per_unit.as_u64() as f64 / 1e18,
+            is_open,
+        })
     }
 
     /// Close the pipe and settle

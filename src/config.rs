@@ -10,6 +10,7 @@ pub struct Config {
     pub rpc_url: String,
     pub factory_address: Option<String>,
     pub private_key: Option<String>,
+    pub provider_private_key: Option<String>,
 }
 
 impl Default for Config {
@@ -21,6 +22,7 @@ impl Default for Config {
                 .ok()
                 .or_else(|| Some("0x0Da237b3aDb95214a3a95f934990959AE710bbb7".to_string())),
             private_key: std::env::var("PIPE402_PRIVATE_KEY").ok(),
+            provider_private_key: std::env::var("PIPE402_PROVIDER_PRIVATE_KEY").ok(),
         }
     }
 }
@@ -116,6 +118,14 @@ impl Config {
             }
         }
     }
+
+    /// Get provider private key (CLI arg overrides config/env)
+    pub fn get_provider_private_key(&self, cli_override: Option<String>) -> Result<String> {
+        cli_override
+            .or_else(|| self.provider_private_key.clone())
+            .or_else(|| std::env::var("PIPE402_PROVIDER_PRIVATE_KEY").ok())
+            .ok_or_else(|| anyhow!("Provider private key not configured. Set PIPE402_PROVIDER_PRIVATE_KEY or use --provider-key"))
+    }
 }
 
 pub async fn manage_config(show: bool) -> Result<()> {
@@ -151,7 +161,8 @@ pub async fn manage_config(show: bool) -> Result<()> {
         println!("Environment Variables:");
         println!("  PIPE402_NETWORK               Network (base-sepolia, base, eip155:84532, eip155:8453)");
         println!("  PIPE402_RPC_URL               Custom RPC endpoint");
-        println!("  PIPE402_PRIVATE_KEY           Private key for transactions");
+        println!("  PIPE402_PRIVATE_KEY           Consumer private key for transactions");
+        println!("  PIPE402_PROVIDER_PRIVATE_KEY  Provider private key for daemon mode");
         println!("  PIPE402_FACTORY               Factory contract address");
     }
 

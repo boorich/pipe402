@@ -25,6 +25,9 @@ tokio = { version = "1.40", features = ["full"] }
 # HTTP & Streaming
 reqwest = { version = "0.12", features = ["stream", "json"] }
 futures = "0.3"
+axum = "0.7"
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors"] }
 
 # Blockchain
 ethers = { version = "2.0", features = ["abigen", "ws"], optional = true }
