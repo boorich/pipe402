@@ -6,7 +6,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::escrow::PipeEscrow;
 use crate::registry::PipeRegistry;
-use crate::units::{ConsumptionTracker, X402Headers};
+use crate::units::{ConsumptionTracker, X402Headers, PaymentInfo, parse_payment_required_v2};
 
 pub async fn run_pipe(
     url: String,
@@ -70,21 +70,68 @@ pub async fn run_pipe(
         .await
         .context("Failed to connect to provider")?;
 
+    // Check for payment required (402) response first
+    if response.status() == 402 {
+        // Check for x402 v2 payment required header
+        if let Some(payment_required_header) = response.headers().get("PAYMENT-REQUIRED") {
+            if let Ok(header_str) = payment_required_header.to_str() {
+                match parse_payment_required_v2(header_str) {
+                    Ok(payment_required) => {
+                        anyhow::bail!("Payment required (v2): {} - {}", 
+                            payment_required.accepts.first()
+                                .map(|req| format!("{} {}", req.amount, req.asset))
+                                .unwrap_or_else(|| "Unknown amount".to_string()),
+                            payment_required.error.unwrap_or_else(|| "Payment required".to_string())
+                        );
+                    }
+                    Err(_) => {
+                        // Not valid v2 format, continue with normal processing
+                    }
+                }
+            }
+        }
+        anyhow::bail!("Provider returned error: {}", response.status());
+    }
+
     if !response.status().is_success() {
         anyhow::bail!("Provider returned error: {}", response.status());
     }
 
-    // Check for x402 headers to determine pricing model
-    let x402_headers = X402Headers::from_headers(response.headers());
-    let mut consumption_tracker = ConsumptionTracker::from_x402_headers(&x402_headers, rate);
+    // Check for x402 headers to determine pricing model (v2 first, then v1)
+    let payment_info = if let Some(payment_required_header) = response.headers().get("PAYMENT-REQUIRED") {
+        // x402 v2 format
+        if let Ok(header_str) = payment_required_header.to_str() {
+            match parse_payment_required_v2(header_str) {
+                Ok(payment_required_v2) => PaymentInfo::V2(payment_required_v2),
+                Err(_) => {
+                    // Fall back to v1 custom headers
+                    let x402_headers = X402Headers::from_headers(response.headers());
+                    PaymentInfo::V1(x402_headers)
+                }
+            }
+        } else {
+            // Fall back to v1 custom headers
+            let x402_headers = X402Headers::from_headers(response.headers());
+            PaymentInfo::V1(x402_headers)
+        }
+    } else {
+        // No v2 header, check for v1 custom headers
+        let x402_headers = X402Headers::from_headers(response.headers());
+        PaymentInfo::V1(x402_headers)
+    };
 
-    if verbose && x402_headers.has_pricing_info() {
+    // Create consumption tracker based on payment info
+    let mut consumption_tracker = match &payment_info {
+        PaymentInfo::V2(req) => ConsumptionTracker::from_v2_requirements(req, rate),
+        PaymentInfo::V1(headers) => ConsumptionTracker::from_x402_headers(headers, rate),
+    };
+
+    if verbose && payment_info.has_pricing_info() {
         eprintln!(
-            "{} Provider pricing: {} at ${:.5} per {}",
+            "{} Provider pricing: {} at {}",
             "💡".bold(),
-            x402_headers.unit_type.as_ref().unwrap(),
-            x402_headers.unit_price.unwrap(),
-            x402_headers.unit_type.as_ref().unwrap()
+            payment_info.unit_type_display(),
+            payment_info.price_display().unwrap_or_else(|| format!("${:.5} per unit", rate))
         );
     }
 
@@ -94,8 +141,15 @@ pub async fn run_pipe(
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.context("Error reading from stream")?;
 
-        // Update consumption using the tracker (handles both x402 and byte-based)
-        let chunk_cost = consumption_tracker.update_consumption(&x402_headers, chunk.len());
+        // Update consumption using the tracker (handles both v2 and v1 x402)
+        let chunk_cost = match &payment_info {
+            PaymentInfo::V1(headers) => consumption_tracker.update_consumption(headers, chunk.len()),
+            PaymentInfo::V2(_) => {
+                // For v2, we use generic unit consumption based on data size
+                // The actual pricing is handled by the protocol
+                consumption_tracker.unit.consume(chunk.len() as u64) * rate
+            }
+        };
         
         // Deduct from escrow (convert cost back to units for escrow)
         let units_for_escrow = (chunk_cost / rate) as u64;
