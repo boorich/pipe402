@@ -206,12 +206,8 @@ impl ConsumptionTracker {
         } else {
             "byte-based fallback"
         };
-        
-        format!(
-            "{} ({})",
-            self.unit.format_consumption(),
-            pricing_source
-        )
+
+        format!("{} ({})", self.unit.format_consumption(), pricing_source)
     }
 }
 
@@ -278,23 +274,27 @@ pub struct SettlementResponseV2 {
 
 /// Parse x402 v2 PaymentRequired from base64 header
 pub fn parse_payment_required_v2(header: &str) -> Result<PaymentRequiredV2> {
-    use base64::{Engine as _, engine::general_purpose};
-    let decoded = general_purpose::STANDARD.decode(header)
+    use base64::{engine::general_purpose, Engine as _};
+    let decoded = general_purpose::STANDARD
+        .decode(header)
         .map_err(|e| anyhow!("Failed to decode base64 header: {}", e))?;
     let payment_required: PaymentRequiredV2 = serde_json::from_slice(&decoded)
         .map_err(|e| anyhow!("Failed to parse PaymentRequired JSON: {}", e))?;
-    
+
     // Validate version
     if payment_required.x402_version != 2 {
-        return Err(anyhow!("Unsupported x402 version: {}, expected 2", payment_required.x402_version));
+        return Err(anyhow!(
+            "Unsupported x402 version: {}, expected 2",
+            payment_required.x402_version
+        ));
     }
-    
+
     Ok(payment_required)
 }
 
 /// Encode x402 v2 PaymentPayload to base64 string
 pub fn encode_payment_payload_v2(payload: &PaymentPayloadV2) -> Result<String> {
-    use base64::{Engine as _, engine::general_purpose};
+    use base64::{engine::general_purpose, Engine as _};
     let json = serde_json::to_string(payload)
         .map_err(|e| anyhow!("Failed to serialize PaymentPayload: {}", e))?;
     Ok(general_purpose::STANDARD.encode(json.as_bytes()))
@@ -302,8 +302,9 @@ pub fn encode_payment_payload_v2(payload: &PaymentPayloadV2) -> Result<String> {
 
 /// Parse x402 v2 PaymentPayload from base64 string
 pub fn parse_payment_payload_v2(header: &str) -> Result<PaymentPayloadV2> {
-    use base64::{Engine as _, engine::general_purpose};
-    let decoded = general_purpose::STANDARD.decode(header)
+    use base64::{engine::general_purpose, Engine as _};
+    let decoded = general_purpose::STANDARD
+        .decode(header)
         .map_err(|e| anyhow!("Failed to decode base64 payment payload: {}", e))?;
     let json_str = String::from_utf8(decoded)
         .map_err(|e| anyhow!("Invalid UTF-8 in payment payload: {}", e))?;
@@ -314,7 +315,7 @@ pub fn parse_payment_payload_v2(header: &str) -> Result<PaymentPayloadV2> {
 
 /// Encode x402 v2 PaymentRequired to base64 string
 pub fn encode_payment_required_v2(payment_required: &PaymentRequiredV2) -> Result<String> {
-    use base64::{Engine as _, engine::general_purpose};
+    use base64::{engine::general_purpose, Engine as _};
     let json = serde_json::to_string(payment_required)
         .map_err(|e| anyhow!("Failed to serialize PaymentRequired: {}", e))?;
     Ok(general_purpose::STANDARD.encode(json.as_bytes()))
@@ -322,8 +323,9 @@ pub fn encode_payment_required_v2(payment_required: &PaymentRequiredV2) -> Resul
 
 /// Parse x402 v2 SettlementResponse from base64 header
 pub fn parse_settlement_response_v2(header: &str) -> Result<SettlementResponseV2> {
-    use base64::{Engine as _, engine::general_purpose};
-    let decoded = general_purpose::STANDARD.decode(header)
+    use base64::{engine::general_purpose, Engine as _};
+    let decoded = general_purpose::STANDARD
+        .decode(header)
         .map_err(|e| anyhow!("Failed to decode base64 header: {}", e))?;
     let settlement_response: SettlementResponseV2 = serde_json::from_slice(&decoded)
         .map_err(|e| anyhow!("Failed to parse SettlementResponse JSON: {}", e))?;
@@ -345,28 +347,27 @@ impl PaymentInfo {
             PaymentInfo::V2(req) => !req.accepts.is_empty(),
         }
     }
-    
+
     /// Get the unit type for display purposes
     pub fn unit_type_display(&self) -> String {
         match self {
-            PaymentInfo::V1(headers) => {
-                headers.unit_type.as_ref()
-                    .map(|t| t.to_string())
-                    .unwrap_or_else(|| "bytes".to_string())
-            }
+            PaymentInfo::V1(headers) => headers
+                .unit_type
+                .as_ref()
+                .map(|t| t.to_string())
+                .unwrap_or_else(|| "bytes".to_string()),
             PaymentInfo::V2(_) => "units".to_string(), // v2 uses generic units
         }
     }
-    
+
     /// Get the price for display purposes
     pub fn price_display(&self) -> Option<String> {
         match self {
-            PaymentInfo::V1(headers) => {
-                headers.unit_price.map(|p| format!("${:.5}", p))
-            }
-            PaymentInfo::V2(req) => {
-                req.accepts.first().map(|r| format!("{} {}", r.amount, r.asset))
-            }
+            PaymentInfo::V1(headers) => headers.unit_price.map(|p| format!("${:.5}", p)),
+            PaymentInfo::V2(req) => req
+                .accepts
+                .first()
+                .map(|r| format!("{} {}", r.amount, r.asset)),
         }
     }
 }
@@ -404,13 +405,16 @@ mod tests {
     fn test_unit_type_parsing() {
         assert_eq!(UnitType::from_str("bytes"), UnitType::Bytes);
         assert_eq!(UnitType::from_str("TOKENS"), UnitType::Tokens);
-        assert_eq!(UnitType::from_str("custom-unit"), UnitType::Custom("custom-unit".to_string()));
+        assert_eq!(
+            UnitType::from_str("custom-unit"),
+            UnitType::Custom("custom-unit".to_string())
+        );
     }
 
     #[test]
     fn test_consumption_unit() {
         let mut unit = ConsumptionUnit::new(UnitType::Tokens, 0.01);
-        
+
         let cost1 = unit.consume(100);
         assert_eq!(cost1, 1.0);
         assert_eq!(unit.units_consumed(), 100);
@@ -425,10 +429,10 @@ mod tests {
     #[test]
     fn test_consumption_tracker() {
         let mut tracker = ConsumptionTracker::new_bytes(0.00001);
-        
+
         let headers = X402Headers::default();
         let cost = tracker.update_consumption(&headers, 1000);
-        
+
         assert_eq!(cost, 0.01);
         assert_eq!(tracker.unit.units_consumed(), 1000);
     }
@@ -457,7 +461,7 @@ mod tests {
 
         // Test encoding and decoding
         let json = serde_json::to_string(&payment_required).unwrap();
-        use base64::{Engine as _, engine::general_purpose};
+        use base64::{engine::general_purpose, Engine as _};
         let encoded = general_purpose::STANDARD.encode(json.as_bytes());
         let decoded = parse_payment_required_v2(&encoded).unwrap();
 

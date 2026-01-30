@@ -1,6 +1,6 @@
+use base64::{engine::general_purpose, Engine as _};
 use pipe402::units::{parse_payment_required_v2, X402Headers};
 use reqwest::header::HeaderMap;
-use base64::{Engine as _, engine::general_purpose};
 
 #[tokio::test]
 async fn test_v2_protocol_detection() {
@@ -61,17 +61,26 @@ async fn test_provider_responses() {
     if let Ok(response) = client.get("http://localhost:8403/data").send().await {
         if response.status() == 402 {
             let payment_header = response.headers().get("PAYMENT-REQUIRED");
-            assert!(payment_header.is_some(), "v2 provider should include PAYMENT-REQUIRED header");
+            assert!(
+                payment_header.is_some(),
+                "v2 provider should include PAYMENT-REQUIRED header"
+            );
         }
     }
 
     // Test v1 provider (should return 200 with x402 headers)
-    if let Ok(response) = client.get("http://localhost:8402/tokens?prompt=test").send().await {
+    if let Ok(response) = client
+        .get("http://localhost:8402/tokens?prompt=test")
+        .send()
+        .await
+    {
         if response.status() == 200 {
             let unit_type = response.headers().get("x402-unit-type");
             let unit_price = response.headers().get("x402-unit-price");
-            assert!(unit_type.is_some() && unit_price.is_some(), 
-                   "v1 provider should include x402 custom headers");
+            assert!(
+                unit_type.is_some() && unit_price.is_some(),
+                "v1 provider should include x402 custom headers"
+            );
         }
     }
 }

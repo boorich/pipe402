@@ -53,7 +53,8 @@ impl PipeEscrow {
     /// Create new escrow interface using default consumer private key
     pub async fn new(address: String) -> Result<Self> {
         let config = crate::config::Config::load().await?;
-        let private_key = config.private_key
+        let private_key = config
+            .private_key
             .ok_or_else(|| anyhow::anyhow!("Private key not configured"))?;
         Self::new_with_key(address, private_key).await
     }
@@ -61,18 +62,18 @@ impl PipeEscrow {
     /// Create new escrow interface using specific private key (for providers)
     pub async fn new_with_key(address: String, private_key: String) -> Result<Self> {
         let config = crate::config::Config::load().await?;
-        
+
         // Set up blockchain client
         let rpc_url = config.get_rpc_url()?;
         let provider = Provider::<Http>::try_from(&rpc_url)?;
         let wallet: LocalWallet = private_key.parse()?;
         let client = SignerMiddleware::new(provider, wallet.with_chain_id(84532u64)); // Base Sepolia
         let client = Arc::new(client);
-        
+
         // Create contract instance
         let contract_address: Address = address.parse()?;
         let contract = PipeEscrowContract::new(contract_address, client);
-        
+
         Ok(Self {
             contract,
             state: Arc::new(Mutex::new(EscrowState {
@@ -100,19 +101,22 @@ impl PipeEscrow {
         // Convert deposit from ETH to wei
         let deposit_wei = U256::from((deposit * 1e18) as u64);
         let rate_wei = U256::from((rate_per_unit * 1e18) as u64);
-        
+
         // Call smart contract to open pipe
         let tx = self.contract.open(rate_wei).value(deposit_wei);
         let pending = tx.send().await.context("Failed to send open transaction")?;
         let _receipt = pending.await?.context("Open transaction failed")?;
-        
+
         // Update local state
         state.deposited = deposit;
         state.consumed = 0.0;
         state.rate_per_unit = rate_per_unit;
         state.is_open = true;
 
-        eprintln!("✅ Pipe opened with deposit: {} ETH, rate: {} ETH/unit", deposit, rate_per_unit);
+        eprintln!(
+            "✅ Pipe opened with deposit: {} ETH, rate: {} ETH/unit",
+            deposit, rate_per_unit
+        );
         Ok(())
     }
 
@@ -132,14 +136,19 @@ impl PipeEscrow {
 
         // Call smart contract to deduct
         let tx = self.contract.deduct(U256::from(units));
-        let pending = tx.send().await.context("Failed to send deduct transaction")?;
+        let pending = tx
+            .send()
+            .await
+            .context("Failed to send deduct transaction")?;
         let _receipt = pending.await?.context("Deduct transaction failed")?;
-        
+
         // Update local state
         state.consumed += cost;
 
-        eprintln!("💰 Deducted {} units (cost: {} ETH, total consumed: {} ETH)", 
-                  units, cost, state.consumed);
+        eprintln!(
+            "💰 Deducted {} units (cost: {} ETH, total consumed: {} ETH)",
+            units, cost, state.consumed
+        );
 
         Ok(())
     }
@@ -148,31 +157,56 @@ impl PipeEscrow {
     pub async fn deduct_as_provider(&self, units: u64) -> Result<()> {
         // Call smart contract to deduct (provider perspective)
         let tx = self.contract.deduct(U256::from(units));
-        let pending = tx.send().await.context("Failed to send deduct transaction")?;
+        let pending = tx
+            .send()
+            .await
+            .context("Failed to send deduct transaction")?;
         let receipt = pending.await?.context("Deduct transaction failed")?;
-        
-        eprintln!("💰 Provider deducted {} units (tx: {})", 
-                  units, receipt.transaction_hash);
+
+        eprintln!(
+            "💰 Provider deducted {} units (tx: {})",
+            units, receipt.transaction_hash
+        );
 
         Ok(())
     }
 
     /// Check if the contract can deduct the specified units (provider utility)
     pub async fn can_deduct(&self, units: u64) -> Result<bool> {
-        let can_deduct = self.contract.can_deduct(U256::from(units)).call().await
+        let can_deduct = self
+            .contract
+            .can_deduct(U256::from(units))
+            .call()
+            .await
             .context("Failed to check deduct capability")?;
         Ok(can_deduct)
     }
 
     /// Get contract state from blockchain (provider utility)
     pub async fn get_contract_state(&self) -> Result<ContractState> {
-        let deposited = self.contract.deposited().call().await
+        let deposited = self
+            .contract
+            .deposited()
+            .call()
+            .await
             .context("Failed to get deposited amount")?;
-        let consumed = self.contract.consumed().call().await
+        let consumed = self
+            .contract
+            .consumed()
+            .call()
+            .await
             .context("Failed to get consumed amount")?;
-        let rate_per_unit = self.contract.rate_per_unit().call().await
+        let rate_per_unit = self
+            .contract
+            .rate_per_unit()
+            .call()
+            .await
             .context("Failed to get rate per unit")?;
-        let is_open = self.contract.is_open().call().await
+        let is_open = self
+            .contract
+            .is_open()
+            .call()
+            .await
             .context("Failed to get open status")?;
 
         Ok(ContractState {
@@ -204,12 +238,18 @@ impl PipeEscrow {
 
         // Call smart contract to close and settle
         let tx = self.contract.close();
-        let pending = tx.send().await.context("Failed to send close transaction")?;
+        let pending = tx
+            .send()
+            .await
+            .context("Failed to send close transaction")?;
         let _receipt = pending.await?.context("Close transaction failed")?;
-        
-        eprintln!("🏁 Pipe closed. Consumed: {} ETH, Refunded: {} ETH", 
-                  state.consumed, state.deposited - state.consumed);
-        
+
+        eprintln!(
+            "🏁 Pipe closed. Consumed: {} ETH, Refunded: {} ETH",
+            state.consumed,
+            state.deposited - state.consumed
+        );
+
         // Reset local state
         state.is_open = false;
         state.deposited = 0.0;
@@ -224,9 +264,13 @@ impl PipeEscrow {
 
     pub async fn balance(&self) -> Result<f64> {
         // Get balance from smart contract
-        let balance_wei = self.contract.balance().call().await
+        let balance_wei = self
+            .contract
+            .balance()
+            .call()
+            .await
             .context("Failed to get balance from contract")?;
-        
+
         // Convert from wei to ETH
         let balance_eth = balance_wei.as_u64() as f64 / 1e18;
         Ok(balance_eth)
@@ -235,6 +279,3 @@ impl PipeEscrow {
 
 // TODO: Implement real blockchain interaction
 // This will use ethers-rs to interact with deployed contracts
-
-
-

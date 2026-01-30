@@ -8,13 +8,16 @@ use axum::{
 };
 use colored::Colorize;
 use serde_json::json;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 use tower::ServiceBuilder;
 use tower_http::cors::CorsLayer;
 
 use crate::escrow::PipeEscrow;
-use crate::units::{encode_payment_required_v2, parse_payment_payload_v2, PaymentRequiredV2, ResourceInfoV2, PaymentRequirementsV2};
+use crate::units::{
+    encode_payment_required_v2, parse_payment_payload_v2, PaymentRequiredV2, PaymentRequirementsV2,
+    ResourceInfoV2,
+};
 
 /// Daemon configuration
 #[derive(Debug, Clone)]
@@ -35,7 +38,11 @@ pub struct DaemonState {
 /// Start the daemon HTTP server
 pub async fn run_daemon(config: DaemonConfig) -> Result<()> {
     if config.verbose {
-        eprintln!("{} Starting pipe402 daemon on port {}", "🚀".bold(), config.port);
+        eprintln!(
+            "{} Starting pipe402 daemon on port {}",
+            "🚀".bold(),
+            config.port
+        );
         eprintln!("{} Rate: {} ETH per unit", "💰".bold(), config.rate);
     }
 
@@ -62,7 +69,11 @@ pub async fn run_daemon(config: DaemonConfig) -> Result<()> {
         .context("Failed to bind to port")?;
 
     if config.verbose {
-        eprintln!("{} Daemon ready at http://localhost:{}", "✅".green().bold(), config.port);
+        eprintln!(
+            "{} Daemon ready at http://localhost:{}",
+            "✅".green().bold(),
+            config.port
+        );
         eprintln!("{} Available endpoints:", "📡".bold());
         eprintln!("  {} - Basic data endpoint", "/data".dimmed());
         eprintln!("  {} - Token-based pricing", "/tokens".dimmed());
@@ -70,9 +81,7 @@ pub async fn run_daemon(config: DaemonConfig) -> Result<()> {
         eprintln!("  {} - Health check", "/health".dimmed());
     }
 
-    axum::serve(listener, app)
-        .await
-        .context("Server error")?;
+    axum::serve(listener, app).await.context("Server error")?;
 
     Ok(())
 }
@@ -84,7 +93,7 @@ async fn serve_help() -> impl IntoResponse {
         "protocol": "x402 v1/v2",
         "endpoints": {
             "/data": "Basic data with payment required",
-            "/tokens": "Token-based pricing model", 
+            "/tokens": "Token-based pricing model",
             "/stream": "Streaming data with real-time payment",
             "/health": "Health check endpoint"
         },
@@ -101,7 +110,7 @@ async fn serve_data(
     Query(_params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let payment_sig = headers.get("PAYMENT-SIGNATURE");
-    
+
     if payment_sig.is_none() {
         // Return 402 Payment Required with x402 v2 format
         return payment_required_response(&state.config, "/data", "Basic data endpoint").await;
@@ -112,7 +121,8 @@ async fn serve_data(
         if state.config.verbose {
             eprintln!("{} Payment processing failed: {}", "❌".red().bold(), e);
         }
-        return payment_required_response(&state.config, "/data", "Payment validation failed").await;
+        return payment_required_response(&state.config, "/data", "Payment validation failed")
+            .await;
     }
 
     let response_data = json!({
@@ -123,13 +133,16 @@ async fn serve_data(
     });
 
     let mut response = Json(response_data).into_response();
-    
+
     // Add x402 v1 headers for backward compatibility
     let headers = response.headers_mut();
     headers.insert("x402-unit-type", HeaderValue::from_static("units"));
-    headers.insert("x402-unit-price", HeaderValue::from_str(&state.config.rate.to_string()).unwrap());
+    headers.insert(
+        "x402-unit-price",
+        HeaderValue::from_str(&state.config.rate.to_string()).unwrap(),
+    );
     headers.insert("x402-units-consumed", HeaderValue::from_static("1000"));
-    
+
     response
 }
 
@@ -140,15 +153,21 @@ async fn serve_tokens(
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let payment_sig = headers.get("PAYMENT-SIGNATURE");
-    let prompt = params.get("prompt").unwrap_or(&"Hello, world!".to_string()).clone();
-    
+    let prompt = params
+        .get("prompt")
+        .unwrap_or(&"Hello, world!".to_string())
+        .clone();
+
     if payment_sig.is_none() {
         return payment_required_response(&state.config, "/tokens", "AI token endpoint").await;
     }
 
     // Simulate token counting (rough estimate: 1 token ≈ 4 chars)
     let input_tokens = prompt.len() / 4;
-    let response_text = format!("AI Response to '{}': This is a simulated AI response with token-based pricing.", prompt);
+    let response_text = format!(
+        "AI Response to '{}': This is a simulated AI response with token-based pricing.",
+        prompt
+    );
     let output_tokens = response_text.len() / 4;
     let total_tokens = input_tokens + output_tokens;
 
@@ -157,7 +176,8 @@ async fn serve_tokens(
         if state.config.verbose {
             eprintln!("{} Payment processing failed: {}", "❌".red().bold(), e);
         }
-        return payment_required_response(&state.config, "/tokens", "Payment validation failed").await;
+        return payment_required_response(&state.config, "/tokens", "Payment validation failed")
+            .await;
     }
 
     let response_data = json!({
@@ -172,13 +192,19 @@ async fn serve_tokens(
     });
 
     let mut response = Json(response_data).into_response();
-    
+
     // Add x402 v1 headers
     let headers = response.headers_mut();
     headers.insert("x402-unit-type", HeaderValue::from_static("tokens"));
-    headers.insert("x402-unit-price", HeaderValue::from_str(&state.config.rate.to_string()).unwrap());
-    headers.insert("x402-units-consumed", HeaderValue::from_str(&total_tokens.to_string()).unwrap());
-    
+    headers.insert(
+        "x402-unit-price",
+        HeaderValue::from_str(&state.config.rate.to_string()).unwrap(),
+    );
+    headers.insert(
+        "x402-units-consumed",
+        HeaderValue::from_str(&total_tokens.to_string()).unwrap(),
+    );
+
     response
 }
 
@@ -189,42 +215,50 @@ async fn serve_stream(
     Query(_params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let payment_sig = headers.get("PAYMENT-SIGNATURE");
-    
+
     if payment_sig.is_none() {
-        return payment_required_response(&state.config, "/stream", "Streaming data endpoint").await;
+        return payment_required_response(&state.config, "/stream", "Streaming data endpoint")
+            .await;
     }
 
     // For streaming, we'll simulate sending data in chunks
     // In a real implementation, this would stream actual data
     let chunks = vec![
         "Chunk 1: Starting data stream...\n",
-        "Chunk 2: Processing your request...\n", 
+        "Chunk 2: Processing your request...\n",
         "Chunk 3: Generating response...\n",
         "Chunk 4: Finalizing output...\n",
-        "Chunk 5: Stream complete!\n"
+        "Chunk 5: Stream complete!\n",
     ];
 
     let total_bytes: u64 = chunks.iter().map(|c| c.len() as u64).sum();
 
-    // Process payment for total bytes (use minimal amount)  
+    // Process payment for total bytes (use minimal amount)
     if let Err(e) = process_payment(&state, &headers, 3).await {
         if state.config.verbose {
             eprintln!("{} Payment processing failed: {}", "❌".red().bold(), e);
         }
-        return payment_required_response(&state.config, "/stream", "Payment validation failed").await;
+        return payment_required_response(&state.config, "/stream", "Payment validation failed")
+            .await;
     }
 
     let response_data = chunks.join("");
-    
+
     let mut response = response_data.into_response();
-    
+
     // Add x402 v1 headers
     let headers = response.headers_mut();
     headers.insert("x402-unit-type", HeaderValue::from_static("bytes"));
-    headers.insert("x402-unit-price", HeaderValue::from_str(&state.config.rate.to_string()).unwrap());
-    headers.insert("x402-units-consumed", HeaderValue::from_str(&total_bytes.to_string()).unwrap());
+    headers.insert(
+        "x402-unit-price",
+        HeaderValue::from_str(&state.config.rate.to_string()).unwrap(),
+    );
+    headers.insert(
+        "x402-units-consumed",
+        HeaderValue::from_str(&total_bytes.to_string()).unwrap(),
+    );
     headers.insert("Content-Type", HeaderValue::from_static("text/plain"));
-    
+
     response
 }
 
@@ -238,17 +272,14 @@ async fn serve_health() -> impl IntoResponse {
 }
 
 /// Process payment by validating signature and deducting from escrow
-async fn process_payment(
-    state: &Arc<DaemonState>,
-    headers: &HeaderMap,
-    units: u64,
-) -> Result<()> {
+async fn process_payment(state: &Arc<DaemonState>, headers: &HeaderMap, units: u64) -> Result<()> {
     if state.config.verbose {
         eprintln!("{} Processing payment for {} units", "💰".bold(), units);
     }
 
     // 1. Extract and validate PAYMENT-SIGNATURE header
-    let payment_sig_header = headers.get("PAYMENT-SIGNATURE")
+    let payment_sig_header = headers
+        .get("PAYMENT-SIGNATURE")
         .ok_or_else(|| anyhow!("Missing PAYMENT-SIGNATURE header"))?
         .to_str()
         .map_err(|e| anyhow!("Invalid PAYMENT-SIGNATURE header format: {}", e))?;
@@ -261,7 +292,9 @@ async fn process_payment(
     let payment_payload = parse_payment_payload_v2(payment_sig_header)
         .map_err(|e| anyhow!("Failed to parse PAYMENT-SIGNATURE payload: {}", e))?;
 
-    let contract_address = payment_payload.payload.get("authorization")
+    let contract_address = payment_payload
+        .payload
+        .get("authorization")
         .and_then(|auth| auth.get("contract_address"))
         .and_then(|addr| addr.as_str())
         .ok_or_else(|| anyhow!("No contract address in payment authorization"))?;
@@ -271,24 +304,44 @@ async fn process_payment(
     }
 
     // 3. Initialize escrow interface for provider
-    let escrow = PipeEscrow::new_for_provider(contract_address.to_string(), state.config.provider_key.clone()).await
-        .map_err(|e| anyhow!("Failed to connect to escrow contract {}: {}", contract_address, e))?;
+    let escrow = PipeEscrow::new_for_provider(
+        contract_address.to_string(),
+        state.config.provider_key.clone(),
+    )
+    .await
+    .map_err(|e| {
+        anyhow!(
+            "Failed to connect to escrow contract {}: {}",
+            contract_address,
+            e
+        )
+    })?;
 
     if state.config.verbose {
         eprintln!("{} Connected to escrow contract", "🔗".bold());
     }
 
     // 4. Check if we can deduct the requested units
-    let can_deduct = escrow.can_deduct(units).await
-        .map_err(|e| anyhow!("Failed to check escrow balance for contract {}: {}", contract_address, e))?;
+    let can_deduct = escrow.can_deduct(units).await.map_err(|e| {
+        anyhow!(
+            "Failed to check escrow balance for contract {}: {}",
+            contract_address,
+            e
+        )
+    })?;
 
     if !can_deduct {
-        let contract_state = escrow.get_contract_state().await
-            .map_err(|e| anyhow!("Failed to get contract state for {}: {}", contract_address, e))?;
-        
+        let contract_state = escrow.get_contract_state().await.map_err(|e| {
+            anyhow!(
+                "Failed to get contract state for {}: {}",
+                contract_address,
+                e
+            )
+        })?;
+
         let required_eth = units as f64 * contract_state.rate_per_unit;
         let available_eth = contract_state.deposited - contract_state.consumed;
-        
+
         return Err(anyhow!(
             "Insufficient funds in escrow contract {}: need {:.6} ETH for {} units, but only {:.6} ETH available (deposited: {:.6}, consumed: {:.6}, rate: {:.6} ETH/unit)",
             contract_address, required_eth, units, available_eth, contract_state.deposited, contract_state.consumed, contract_state.rate_per_unit
@@ -300,11 +353,20 @@ async fn process_payment(
         eprintln!("{} Calling deduct({}) on blockchain...", "⛓️".bold(), units);
     }
 
-    escrow.deduct_as_provider(units).await
-        .map_err(|e| anyhow!("Blockchain deduct() call failed for contract {}: {}", contract_address, e))?;
+    escrow.deduct_as_provider(units).await.map_err(|e| {
+        anyhow!(
+            "Blockchain deduct() call failed for contract {}: {}",
+            contract_address,
+            e
+        )
+    })?;
 
     if state.config.verbose {
-        eprintln!("{} Payment processed successfully - {} units deducted on-chain", "✅".green().bold(), units);
+        eprintln!(
+            "{} Payment processed successfully - {} units deducted on-chain",
+            "✅".green().bold(),
+            units
+        );
     }
 
     Ok(())
@@ -327,7 +389,7 @@ async fn payment_required_response(
         accepts: vec![PaymentRequirementsV2 {
             scheme: "exact".to_string(),
             network: "eip155:84532".to_string(), // Base Sepolia
-            amount: "3".to_string(), // Ultra-minimal for precious testnet ETH
+            amount: "3".to_string(),             // Ultra-minimal for precious testnet ETH
             asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e".to_string(), // USDC on Base Sepolia
             pay_to: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C".to_string(), // Provider address
             max_timeout_seconds: 60,
@@ -341,8 +403,9 @@ async fn payment_required_response(
         Err(_) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "Failed to encode payment requirements"}))
-            ).into_response();
+                Json(json!({"error": "Failed to encode payment requirements"})),
+            )
+                .into_response();
         }
     };
 
@@ -353,11 +416,12 @@ async fn payment_required_response(
     });
 
     let mut response = (StatusCode::PAYMENT_REQUIRED, Json(error_body)).into_response();
-    
+
     // Add the PAYMENT-REQUIRED header
     response.headers_mut().insert(
         "PAYMENT-REQUIRED",
-        HeaderValue::from_str(&encoded).unwrap_or_else(|_| HeaderValue::from_static("encoding_error"))
+        HeaderValue::from_str(&encoded)
+            .unwrap_or_else(|_| HeaderValue::from_static("encoding_error")),
     );
 
     response

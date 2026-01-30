@@ -32,8 +32,8 @@ impl PipeRegistry {
                 .await
                 .context("Failed to read registry file")?;
 
-            let mut registry: Self = toml::from_str(&content)
-                .context("Failed to parse registry file")?;
+            let mut registry: Self =
+                toml::from_str(&content).context("Failed to parse registry file")?;
 
             registry.path = path;
             Ok(registry)
@@ -58,8 +58,7 @@ impl PipeRegistry {
                 .context("Failed to create registry directory")?;
         }
 
-        let content = toml::to_string_pretty(self)
-            .context("Failed to serialize registry")?;
+        let content = toml::to_string_pretty(self).context("Failed to serialize registry")?;
 
         tokio::fs::write(&self.path, content)
             .await
@@ -69,11 +68,7 @@ impl PipeRegistry {
     }
 
     /// Get or create a pipe for a provider
-    pub async fn get_or_create_pipe(
-        &mut self,
-        provider: &str,
-        verbose: bool,
-    ) -> Result<String> {
+    pub async fn get_or_create_pipe(&mut self, provider: &str, verbose: bool) -> Result<String> {
         if let Some(entry) = self.pipes.get_mut(provider) {
             // Reuse existing pipe
             entry.uses += 1;
@@ -126,20 +121,22 @@ impl PipeRegistry {
     async fn deploy_new_pipe(provider: &str) -> Result<String> {
         use ethers::prelude::*;
         use std::sync::Arc;
-        
+
         // Load config to get RPC URL and private key
         let config = crate::config::Config::load().await?;
-        let factory_address = config.factory_address
+        let factory_address = config
+            .factory_address
             .ok_or_else(|| anyhow::anyhow!("Factory address not configured"))?;
-        let private_key = config.private_key
+        let private_key = config
+            .private_key
             .ok_or_else(|| anyhow::anyhow!("Private key not configured"))?;
-        
+
         // Connect to RPC provider
         let rpc_provider = Provider::<Http>::try_from(&config.rpc_url)?;
         let wallet: LocalWallet = private_key.parse()?;
         let client = SignerMiddleware::new(rpc_provider, wallet.with_chain_id(84532u64)); // Base Sepolia chain ID
         let client = Arc::new(client);
-        
+
         // Parse provider string to get actual provider address
         // For now, use a real provider address for testing
         let provider_addr = if provider.len() == 42 && provider.starts_with("0x") {
@@ -148,7 +145,7 @@ impl PipeRegistry {
             // For non-address providers like "https", use the real provider address
             "0x0eb5b7b158f5AbCD943A17250cC36375c5Df4fc4".parse::<Address>()?
         };
-        
+
         // Create factory contract instance
         abigen!(
             PipeFactory,
@@ -157,22 +154,28 @@ impl PipeRegistry {
                 function getExistingPipe(address consumer, address provider) external view returns (address)
             ]"#
         );
-        
+
         let factory = PipeFactory::new(factory_address.parse::<Address>()?, client.clone());
-        
+
         // Check if pipe already exists
         let consumer_addr = client.address();
-        if let Ok(existing) = factory.get_existing_pipe(consumer_addr, provider_addr).call().await {
+        if let Ok(existing) = factory
+            .get_existing_pipe(consumer_addr, provider_addr)
+            .call()
+            .await
+        {
             if existing != Address::zero() {
                 return Ok(format!("0x{:040x}", existing));
             }
         }
-        
+
         // Create new pipe
         let tx = factory.create_pipe(provider_addr);
         let pending = tx.send().await?;
-        let receipt = pending.await?.ok_or_else(|| anyhow::anyhow!("Transaction failed"))?;
-        
+        let receipt = pending
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("Transaction failed"))?;
+
         // Extract pipe address from PipeCreated event
         if let Some(log) = receipt.logs.first() {
             // The first topic after the event signature should be the pipe address
@@ -181,7 +184,7 @@ impl PipeRegistry {
                 return Ok(format!("0x{:040x}", pipe_address));
             }
         }
-        
+
         anyhow::bail!("Failed to extract pipe address from transaction receipt")
     }
 
@@ -204,7 +207,10 @@ pub async fn list_pipes() -> Result<()> {
 
     if registry.pipes.is_empty() {
         println!("{}", "No pipes found.".dimmed());
-        println!("{}", "Create one with: pipe402 pipe <url> --deposit <amount>".dimmed());
+        println!(
+            "{}",
+            "Create one with: pipe402 pipe <url> --deposit <amount>".dimmed()
+        );
         return Ok(());
     }
 
@@ -233,11 +239,7 @@ pub async fn clean_pipes(all: bool) -> Result<()> {
 
     if all {
         registry.pipes.clear();
-        println!(
-            "{} Removed all {} pipes",
-            "✓".green().bold(),
-            count_before
-        );
+        println!("{} Removed all {} pipes", "✓".green().bold(), count_before);
     } else {
         // For now, just inform user
         // TODO: Check on-chain which pipes are actually closed
@@ -249,6 +251,3 @@ pub async fn clean_pipes(all: bool) -> Result<()> {
 
     Ok(())
 }
-
-
-

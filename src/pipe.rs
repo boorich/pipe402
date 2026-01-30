@@ -2,11 +2,13 @@ use anyhow::{Context, Result};
 use colored::Colorize;
 use futures::StreamExt;
 use std::io::{self, Write};
-use tokio::io::AsyncWriteExt;
 
 use crate::escrow::PipeEscrow;
 use crate::registry::PipeRegistry;
-use crate::units::{ConsumptionTracker, X402Headers, PaymentInfo, parse_payment_required_v2, PaymentPayloadV2, encode_payment_payload_v2};
+use crate::units::{
+    encode_payment_payload_v2, parse_payment_required_v2, ConsumptionTracker, PaymentInfo,
+    PaymentPayloadV2, X402Headers,
+};
 
 pub async fn run_pipe(
     url: String,
@@ -48,11 +50,13 @@ pub async fn run_pipe(
     let mut escrow = PipeEscrow::new(contract_address.clone())
         .await
         .context("Failed to create escrow interface")?;
-    
+
     // Check if pipe is already open before trying to open it
-    let contract_state = escrow.get_contract_state().await
+    let contract_state = escrow
+        .get_contract_state()
+        .await
         .context("Failed to get contract state")?;
-    
+
     if contract_state.is_open {
         if verbose {
             eprintln!(
@@ -64,9 +68,11 @@ pub async fn run_pipe(
                 ).dimmed()
             );
         }
-        
+
         // Update local state to match contract state
-        escrow.sync_with_contract().await
+        escrow
+            .sync_with_contract()
+            .await
             .context("Failed to sync with contract state")?;
     } else {
         // Open new pipe
@@ -74,7 +80,7 @@ pub async fn run_pipe(
             .open(deposit, rate)
             .await
             .context("Failed to open pipe")?;
-        
+
         if verbose {
             eprintln!(
                 "{} {}",
@@ -83,7 +89,6 @@ pub async fn run_pipe(
             );
         }
     }
-
 
     // Build request URL
     let request_url = build_request_url(&url, prompt.as_deref())?;
@@ -116,24 +121,38 @@ pub async fn run_pipe(
             }
             if let Ok(header_str) = payment_required_header.to_str() {
                 if verbose {
-                    eprintln!("{} Header content: {}", "🔍".bold(), &header_str[..50.min(header_str.len())]);
+                    eprintln!(
+                        "{} Header content: {}",
+                        "🔍".bold(),
+                        &header_str[..50.min(header_str.len())]
+                    );
                 }
                 match parse_payment_required_v2(header_str) {
                     Ok(payment_required) => {
                         if verbose {
-                            eprintln!("{} Successfully parsed v2 payment requirements", "✅".bold());
+                            eprintln!(
+                                "{} Successfully parsed v2 payment requirements",
+                                "✅".bold()
+                            );
                             eprintln!(
                                 "{} {}",
                                 "💳".yellow().bold(),
-                                format!("Payment required (v2): {} {}", 
-                                    payment_required.accepts.first()
+                                format!(
+                                    "Payment required (v2): {} {}",
+                                    payment_required
+                                        .accepts
+                                        .first()
                                         .map(|req| format!("{} {}", req.amount, req.asset))
                                         .unwrap_or_else(|| "Unknown amount".to_string()),
-                                    payment_required.error.as_deref().unwrap_or("Payment required")
-                                ).yellow()
+                                    payment_required
+                                        .error
+                                        .as_deref()
+                                        .unwrap_or("Payment required")
+                                )
+                                .yellow()
                             );
                         }
-                        
+
                         // Attempt v2 payment flow
                         response = handle_v2_payment_required(
                             &client,
@@ -141,13 +160,18 @@ pub async fn run_pipe(
                             &payment_required,
                             &contract_address,
                             verbose,
-                        ).await?;
-                        
+                        )
+                        .await?;
+
                         // Continue with the response from the payment request
                     }
                     Err(e) => {
                         if verbose {
-                            eprintln!("{} Failed to parse v2 payment requirements: {}", "❌".bold(), e);
+                            eprintln!(
+                                "{} Failed to parse v2 payment requirements: {}",
+                                "❌".bold(),
+                                e
+                            );
                         }
                         // Not valid v2 format, continue with normal processing
                         anyhow::bail!("Provider returned error: {}", response.status());
@@ -155,7 +179,10 @@ pub async fn run_pipe(
                 }
             } else {
                 if verbose {
-                    eprintln!("{} Failed to convert PAYMENT-REQUIRED header to string", "❌".bold());
+                    eprintln!(
+                        "{} Failed to convert PAYMENT-REQUIRED header to string",
+                        "❌".bold()
+                    );
                 }
                 anyhow::bail!("Provider returned error: {}", response.status());
             }
@@ -172,27 +199,28 @@ pub async fn run_pipe(
     }
 
     // Check for x402 headers to determine pricing model (v2 first, then v1)
-    let payment_info = if let Some(payment_required_header) = response.headers().get("PAYMENT-REQUIRED") {
-        // x402 v2 format
-        if let Ok(header_str) = payment_required_header.to_str() {
-            match parse_payment_required_v2(header_str) {
-                Ok(payment_required_v2) => PaymentInfo::V2(payment_required_v2),
-                Err(_) => {
-                    // Fall back to v1 custom headers
-                    let x402_headers = X402Headers::from_headers(response.headers());
-                    PaymentInfo::V1(x402_headers)
+    let payment_info =
+        if let Some(payment_required_header) = response.headers().get("PAYMENT-REQUIRED") {
+            // x402 v2 format
+            if let Ok(header_str) = payment_required_header.to_str() {
+                match parse_payment_required_v2(header_str) {
+                    Ok(payment_required_v2) => PaymentInfo::V2(payment_required_v2),
+                    Err(_) => {
+                        // Fall back to v1 custom headers
+                        let x402_headers = X402Headers::from_headers(response.headers());
+                        PaymentInfo::V1(x402_headers)
+                    }
                 }
+            } else {
+                // Fall back to v1 custom headers
+                let x402_headers = X402Headers::from_headers(response.headers());
+                PaymentInfo::V1(x402_headers)
             }
         } else {
-            // Fall back to v1 custom headers
+            // No v2 header, check for v1 custom headers
             let x402_headers = X402Headers::from_headers(response.headers());
             PaymentInfo::V1(x402_headers)
-        }
-    } else {
-        // No v2 header, check for v1 custom headers
-        let x402_headers = X402Headers::from_headers(response.headers());
-        PaymentInfo::V1(x402_headers)
-    };
+        };
 
     // Create consumption tracker based on payment info
     let mut consumption_tracker = match &payment_info {
@@ -205,7 +233,9 @@ pub async fn run_pipe(
             "{} Provider pricing: {} at {}",
             "💡".bold(),
             payment_info.unit_type_display(),
-            payment_info.price_display().unwrap_or_else(|| format!("${:.5} per unit", rate))
+            payment_info
+                .price_display()
+                .unwrap_or_else(|| format!("${:.5} per unit", rate))
         );
     }
 
@@ -217,14 +247,16 @@ pub async fn run_pipe(
 
         // Update consumption using the tracker (handles both v2 and v1 x402)
         let chunk_cost = match &payment_info {
-            PaymentInfo::V1(headers) => consumption_tracker.update_consumption(headers, chunk.len()),
+            PaymentInfo::V1(headers) => {
+                consumption_tracker.update_consumption(headers, chunk.len())
+            }
             PaymentInfo::V2(_) => {
                 // For v2, we use generic unit consumption based on data size
                 // The actual pricing is handled by the protocol
                 consumption_tracker.unit.consume(chunk.len() as u64) * rate
             }
         };
-        
+
         // Update local consumption tracking only
         // The provider will handle blockchain deductions when serving content
         let units_for_escrow = (chunk_cost / rate) as u64;
@@ -246,7 +278,9 @@ pub async fn run_pipe(
                 "💸".dimmed(),
                 format!(
                     "Consumed {} (${:.5} spent, ${:.5} remaining)",
-                    consumption_tracker.summary(), spent, remaining
+                    consumption_tracker.summary(),
+                    spent,
+                    remaining
                 )
                 .dimmed()
             );
@@ -327,7 +361,12 @@ fn build_request_url(url: &str, prompt: Option<&str>) -> Result<String> {
 
     if let Some(prompt) = prompt {
         let separator = if request_url.contains('?') { "&" } else { "?" };
-        request_url = format!("{}{}prompt={}", request_url, separator, urlencoding::encode(prompt));
+        request_url = format!(
+            "{}{}prompt={}",
+            request_url,
+            separator,
+            urlencoding::encode(prompt)
+        );
     }
 
     Ok(request_url)
@@ -345,8 +384,10 @@ fn create_payment_payload_v2(
     // 1. Creating an EIP-3009 authorization
     // 2. Signing it with the user's private key
     // 3. Including the signature and authorization in the payload
-    
-    let first_requirement = payment_required.accepts.first()
+
+    let first_requirement = payment_required
+        .accepts
+        .first()
         .ok_or_else(|| anyhow::anyhow!("No payment requirements found"))?;
 
     // Mock authorization data (in reality, this would be properly signed)
@@ -394,16 +435,12 @@ async fn handle_v2_payment_required(
 
     // Create payment payload
     let payment_payload = create_payment_payload_v2(payment_required, contract_address)?;
-    
+
     // Encode payload
     let encoded_payload = encode_payment_payload_v2(&payment_payload)?;
-    
+
     if verbose {
-        eprintln!(
-            "{} {}",
-            "📤".bold(),
-            "Sending payment request...".dimmed()
-        );
+        eprintln!("{} {}", "📤".bold(), "Sending payment request...".dimmed());
     }
 
     // Send request with payment signature
@@ -416,6 +453,3 @@ async fn handle_v2_payment_required(
 
     Ok(response)
 }
-
-
-

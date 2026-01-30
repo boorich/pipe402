@@ -85,7 +85,7 @@ impl Config {
             // Backward compatibility with legacy formats
             "base-sepolia" => Ok("https://sepolia.base.org".to_string()),
             "base" => Ok("https://mainnet.base.org".to_string()),
-            _ => Err(anyhow!("Unsupported network: {}", network))
+            _ => Err(anyhow!("Unsupported network: {}", network)),
         }
     }
 
@@ -136,18 +136,21 @@ pub async fn manage_config(show: bool) -> Result<()> {
         println!();
         println!("  {} {}", "Network:".bold(), config.network);
         println!("  {} {}", "RPC URL:".bold(), config.rpc_url);
-        
+
         if let Some(factory) = &config.factory_address {
             println!("  {} {}", "Factory:".bold(), factory.dimmed());
         } else {
             println!("  {} {}", "Factory:".bold(), "Not configured".dimmed());
         }
-        
+
         println!();
-        println!("  {} {}", "Config path:".dimmed(), 
-            Config::get_config_path()?.display().to_string().dimmed());
+        println!(
+            "  {} {}",
+            "Config path:".dimmed(),
+            Config::get_config_path()?.display().to_string().dimmed()
+        );
         println!();
-        
+
         if config.factory_address.is_none() {
             println!("{}", "⚠️  Factory not configured. Run deployment:".yellow());
             println!("   {}", "./scripts/deploy.sh".dimmed());
@@ -180,6 +183,7 @@ mod tests {
             rpc_url: "https://sepolia.base.org".to_string(),
             factory_address: None,
             private_key: None,
+            provider_private_key: None,
         };
         assert_eq!(config.network_to_caip2(), "eip155:84532");
 
@@ -188,6 +192,7 @@ mod tests {
             rpc_url: "https://mainnet.base.org".to_string(),
             factory_address: None,
             private_key: None,
+            provider_private_key: None,
         };
         assert_eq!(config.network_to_caip2(), "eip155:8453");
 
@@ -197,6 +202,7 @@ mod tests {
             rpc_url: "https://sepolia.base.org".to_string(),
             factory_address: None,
             private_key: None,
+            provider_private_key: None,
         };
         assert_eq!(config.network_to_caip2(), "eip155:84532");
     }
@@ -211,7 +217,7 @@ mod tests {
             Config::caip2_to_rpc_url("eip155:8453").unwrap(),
             "https://mainnet.base.org"
         );
-        
+
         // Backward compatibility
         assert_eq!(
             Config::caip2_to_rpc_url("base-sepolia").unwrap(),
@@ -229,7 +235,9 @@ mod tests {
     #[test]
     fn test_is_caip2_format() {
         assert!(Config::is_caip2_format("eip155:84532"));
-        assert!(Config::is_caip2_format("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"));
+        assert!(Config::is_caip2_format(
+            "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+        ));
         assert!(!Config::is_caip2_format("base-sepolia"));
         assert!(!Config::is_caip2_format("base"));
         assert!(!Config::is_caip2_format("invalid:format:too:many:colons"));
