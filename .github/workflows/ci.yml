@@ -54,15 +54,24 @@ jobs:
       
       - name: Build contracts
         working-directory: contracts
-        run: forge build
+        run: |
+          # Remove problematic certora files that reference missing patched files
+          rm -rf lib/openzeppelin-contracts/certora
+          forge build
       
       - name: Run tests
         working-directory: contracts
-        run: forge test -vv
+        run: |
+          # Remove problematic certora files that reference missing patched files
+          rm -rf lib/openzeppelin-contracts/certora
+          forge test -vv
       
       - name: Coverage
         working-directory: contracts
-        run: forge coverage
+        run: |
+          # Remove problematic certora files that reference missing patched files
+          rm -rf lib/openzeppelin-contracts/certora
+          forge coverage
 
 
 

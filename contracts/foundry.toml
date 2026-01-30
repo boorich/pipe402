@@ -7,11 +7,20 @@ optimizer = true
 optimizer_runs = 200
 via_ir = false
 
-# Exclude OpenZeppelin's test/mock/certora files
+# Only compile our contracts and core OpenZeppelin contracts
+include = [
+    "*.sol",
+    "lib/openzeppelin-contracts/contracts/**/*.sol",
+    "lib/forge-std/src/**/*.sol",
+    "lib/ds-test/src/**/*.sol",
+]
+
+# Exclude problematic OpenZeppelin files
 exclude = [
     "lib/openzeppelin-contracts/certora/**",
     "lib/openzeppelin-contracts/test/**", 
     "lib/openzeppelin-contracts/mocks/**",
+    "lib/openzeppelin-contracts/lib/**",
     "node_modules/**",
 ]
 

@@ -21,8 +21,7 @@ contract PipeEscrowTest is Test {
         
         pipe = new PipeEscrow();
         
-        vm.prank(consumer);
-        pipe.initialize(provider);
+        pipe.initialize(consumer, provider);
     }
     
     function testInitialize() public {

@@ -223,7 +223,7 @@ async fn serve_stream(
 
     // For streaming, we'll simulate sending data in chunks
     // In a real implementation, this would stream actual data
-    let chunks = vec![
+    let chunks = [
         "Chunk 1: Starting data stream...\n",
         "Chunk 2: Processing your request...\n",
         "Chunk 3: Generating response...\n",

@@ -37,7 +37,7 @@ impl fmt::Display for UnitType {
 
 impl UnitType {
     /// Parse unit type from string (case insensitive)
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse_unit_type(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "bytes" | "byte" => UnitType::Bytes,
             "tokens" | "token" => UnitType::Tokens,
@@ -122,7 +122,7 @@ impl X402Headers {
         // Parse unit type
         if let Some(unit_type) = headers.get("x402-unit-type") {
             if let Ok(unit_str) = unit_type.to_str() {
-                x402.unit_type = Some(UnitType::from_str(unit_str));
+                x402.unit_type = Some(UnitType::parse_unit_type(unit_str));
             }
         }
 
@@ -189,10 +189,14 @@ impl ConsumptionTracker {
 
     /// Update consumption based on x402 headers or data size
     pub fn update_consumption(&mut self, headers: &X402Headers, data_size: usize) -> f64 {
-        if self.provider_pricing && headers.units_consumed.is_some() {
-            // Use provider-specified consumption
-            let units = headers.units_consumed.unwrap();
-            self.unit.consume(units)
+        if self.provider_pricing {
+            if let Some(units) = headers.units_consumed {
+                // Use provider-specified consumption
+                self.unit.consume(units)
+            } else {
+                // Fallback to byte-based consumption
+                self.unit.consume(data_size as u64)
+            }
         } else {
             // Fallback to byte-based consumption
             self.unit.consume(data_size as u64)
@@ -403,10 +407,10 @@ mod tests {
 
     #[test]
     fn test_unit_type_parsing() {
-        assert_eq!(UnitType::from_str("bytes"), UnitType::Bytes);
-        assert_eq!(UnitType::from_str("TOKENS"), UnitType::Tokens);
+        assert_eq!(UnitType::parse_unit_type("bytes"), UnitType::Bytes);
+        assert_eq!(UnitType::parse_unit_type("TOKENS"), UnitType::Tokens);
         assert_eq!(
-            UnitType::from_str("custom-unit"),
+            UnitType::parse_unit_type("custom-unit"),
             UnitType::Custom("custom-unit".to_string())
         );
     }
